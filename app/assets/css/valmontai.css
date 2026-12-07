@@ -180,6 +180,10 @@
 .vai-action:hover { background: #16306b; }
 .vai-action.vai-action-wa { background: #25D366; }
 .vai-action.vai-action-wa:hover { background: #1fb457; }
+/* "Show me how" is a <button> — it opens the add-to-home-screen sheet from
+   assets/js/pwa.js instead of navigating, so it needs the font the <a> gets. */
+.vai-action.vai-action-install { font-family: inherit; line-height: 1.35; background: #ff8a1e; color: #23130a !important; }
+.vai-action.vai-action-install:hover { background: #ffa04d; }
 
 /* typing indicator */
 .vai-typing {

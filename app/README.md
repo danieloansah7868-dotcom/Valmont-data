@@ -67,6 +67,10 @@ The **webhook handler is the heart of the system** (`api/valmontpay/webhook.js`)
 | `scripts/test-valmontai.js` | ValmontAI brain tests (27 checks — every prompt rule + live-stock branches); `node scripts/test-valmontai.js` |
 | `assets/js/valmontai.js` | **ValmontAI assistant** — self-injecting chat widget + rule-based brain (greeting, how-to-buy, delivery, wrong-number, track order, install, payments, support). Stock answers read live from `GET /api/bundles` (60s cache); the config notice is only a fallback. Loaded on every customer page; excluded from `admin.html` |
 | `assets/css/valmontai.css` | ValmontAI widget styles (`.vai-*`, house navy/orange palette, mobile full-screen panel) |
+| `assets/js/pwa.js` | **PWA bootstrap** — registers `/sw.js`, pops the platform-aware "Add to home screen" sheet (see *PWA* below), offers a one-tap refresh when a new shell is ready, and shows the offline pill. Loaded on every public page except `offline.html`; styles itself |
+| `scripts/test-pwa-install.js` | Install-sheet suite (65 checks — per-platform honesty, timing/quiet rules, plus the page + manifest + service-worker wiring audit); `node scripts/test-pwa-install.js` |
+| `assets/css/admin-requests.css` | Admin → Website Requests card styles (`.wr-*`, light cards on the dark console, mobile single-column) |
+| `scripts/test-admin-website-cards.js` | Website-request card renderer suite (payment-badge rules, colour parsing, escaping, disabled start-work button) |
 | `valmontai-data-config.json` | ValmontAI business info (WhatsApp, products, delivery promise, stock notice, wrong-number warning) — fetched at runtime with hardcoded fallbacks |
 | `assets/img/valmont-data-logo.png` | **Official brand banner** — dot-matrix globe badge (orange-gold gradient ring and dots on navy) + "VALMONT DATA" wordmark (VALMONT white · DATA orange); header/nav logo |
 | `assets/img/valmont-data-favicon.png` | **Official brand icon** — orange-gold dot-matrix globe; used for all favicon/apple-touch-icon links and manifest.json icons |
@@ -426,6 +430,52 @@ only offers **Hide** / **Unhide** transitions. Nothing deletes a review. Admin h
 separate `hidden_by_admin` guard, so the author cannot edit or republish it until an administrator
 unhides it; the retained `moderation_history` records each transition.
 
+## PWA — "Add to home screen" pop-up
+
+`assets/js/pwa.js` is loaded on **every** public page (`offline.html` stays
+dependency-free on purpose) and does four things: registers `/sw.js`, pops the
+install sheet, offers a one-tap refresh when a new app shell is ready, and shows
+an offline pill / back-online toast.
+
+The install sheet is a bottom sheet on a phone and a centred dialog on a
+desktop. It injects its own `<style>` block, so it renders correctly on pages
+that never load `assets/css/style.css` (`store.html`, `storefront.html`) and at
+any folder depth — one script tag is the whole feature. On those two pages the
+same block also carries fallback styles for the toast, update bar and offline
+pill.
+
+**It never offers a button that cannot work.** Only a browser that fired
+`beforeinstallprompt` can install in one tap, so the sheet adapts:
+
+| Visitor | What the sheet does |
+| --- | --- |
+| Chrome / Edge / Samsung Internet / desktop Chrome (`beforeinstallprompt`) | **Install app** → the native install prompt, one tap |
+| Same browsers *before* the event arrives | Chrome ⋮ → "Add to Home screen" steps, then upgrades itself to one tap when the event fires |
+| iPhone / iPad (Safari — the event never fires) | The three real taps: Share → Add to Home Screen → Add |
+| Link opened inside WhatsApp / Facebook / Instagram | "Open in Chrome / Safari first" — in-app browsers cannot install anything |
+| Other desktop browsers | The install icon in the address bar |
+| Already installed (`display-mode: standalone`, iOS `navigator.standalone`) | Nothing — it never shows |
+
+It is also polite about timing: it waits 12 s, then needs either real engagement
+(scroll/tap/click) or a second page view in the session, shows once per visit,
+and stays quiet on mid-task pages (`admin`, `otp`, `signin`, `signup`,
+`website-payment`, `build-your-website`, `offline`) and behind the `index.html`
+brand splash. "Not now" on a real install offer mutes it for 7 days; the
+instruction-mode "Remind me next visit" only mutes the current session. Escape
+and a backdrop tap close it.
+
+Any page can offer it on purpose — `window.vdInstall.open(true)` — which bypasses
+the timing and page rules (useful for an "Install app" button in a menu).
+`vdInstall.mode()`, `.installed()` and `.close()` are exposed too.
+
+Installability itself is guarded by `scripts/test-pwa-install.js`: it renders the
+sheet in a stubbed DOM for each platform above, then audits all 53 pages for the
+manifest link / `pwa.js` / `apple-touch-icon`, checks `manifest.json` still has
+the 512 px + maskable icons, `start_url`, `scope` and `display: standalone`, and
+confirms `sw.js` precaches both files and has a fetch handler. Bump
+`CACHE_NAME` in `sw.js` whenever the app shell changes, or returning visitors
+keep the old one.
+
 ## SEO — what a crawler can see
 
 The catalogue used to exist only as JavaScript state behind `/?net=…&size=…` filters: 9 indexable
@@ -491,8 +541,14 @@ opt-out removes the rule → auth guards 401 →
 
 Run it with `npm test` against a freshly started, unseeded `npm run dev` server.
 
-`npm test` runs **all six** suites through `scripts/run-tests.js` and prints a summary:
-`test.sh` (158-check end-to-end API pipeline), `test-supplier-router.js` (multi-supplier
+`npm test` runs **every** suite through `scripts/run-tests.js` and prints a summary:
+`test.sh` (158-check end-to-end API pipeline), `test-data-sales-pause.js`,
+`test-website-deposits.js` (deposit checkout, webhook idempotency and the admin
+reconciliation/build-status guards), `test-admin-website-cards.js` (Admin →
+Website Requests card renderer: payment-badge rules, escaping, disabled
+start-work button), `test-website-whatsapp.js`, `test-pwa-install.js` (65 checks:
+the add-to-home-screen sheet per platform, plus the page/manifest/service-worker
+wiring audit), `test-supplier-router.js` (multi-supplier
 failover), `test-valmontai.js` (27 assistant checks), `test-seo.js` (95 static SEO checks;
 96 with `--base` live-route checking), `test-reviews.js` (162 checks: review API, moderation and static-schema honesty against its
 own clean server on `:8799`) and `test-delivery-safety.js` (70 isolated checks for persistent
