@@ -527,6 +527,35 @@ review requests under **Website Requests**. Amount mismatches are marked
 by this feature. A customer can attach a logo manually on WhatsApp after payment.
 Run `node scripts/test-website-deposits.js` for isolated payment-safety checks.
 
+In **Admin → Website Requests** each request renders as its own card
+(`assets/css/admin-requests.css`, `requestCard()` in `assets/js/admin.js`):
+`business — package` header, a payment badge, then amount / date / reference /
+contact, colour dots, domain, network pills, a feature checklist and notes. The
+badge is derived from the stored row only — green `PAID — CONFIRMED` needs a
+gateway reference *and* an amount that matches to the pesewa *and* `status =
+paid`; everything else shows `PAYMENT NOT CONFIRMED — DO NOT START WORK` (or
+`AMOUNT MISMATCH`), and the start-work button stays disabled. The card is layout:
+it cannot change a payment state.
+
+Two admin endpoints sit behind its buttons:
+
+- `POST /api/admin/website-requests/confirm-payment` — operator reconciliation
+  for a deposit the signed webhook could not settle. It repeats the webhook's
+  rule instead of relaxing it: the operator must attest they checked the charge
+  in Valmont-Pay, a real gateway reference is stored for audit, the amount must
+  match exactly, and the write is a conditional claim
+  (`provider_reference is.null`) so a webhook arriving simultaneously wins.
+- `POST /api/admin/website-requests/build-status` — build workflow only
+  (`not_started` → `started` → `completed`, with who/when). It refuses to advance
+  a request whose payment is not confirmed and never writes a payment field.
+  Needs `supabase/migrations/2026-12-07_website_request_build_status.sql`
+  (additive; also present in `schema.sql` for fresh installs).
+
+`node scripts/test-admin-website-cards.js` runs the card renderer in a stubbed
+DOM and asserts those payment/escaping rules; it is part of `npm test`.
+`SEED_DEMO=1 npm run dev` seeds three mock requests (paid / awaiting payment /
+amount mismatch) so the card can be reviewed without a live deposit.
+
 ### Data bundles temporarily out of stock
 
 Data sales are paused by default. `/api/bundles` reports every bundle out of

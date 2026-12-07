@@ -16,6 +16,9 @@
      GET  /api/admin/wallet-balance
      GET  /api/admin/bundles
      POST /api/admin/bundles/update-prices
+     GET  /api/admin/website-requests
+     POST /api/admin/website-requests/confirm-payment   (operator reconciliation)
+     POST /api/admin/website-requests/build-status      (workflow only)
    ============================================================================ */
 
 const { json, readRawBody, wrap } = require("../lib/http");
@@ -23,7 +26,11 @@ const { db } = require("../lib/supabase");
 const { requireAdmin, sign } = require("../lib/auth");
 const orders = require("../lib/orders");
 const phones = require("../lib/phones");
+const websiteDeposits = require("../lib/website-deposits");
 const { getSupplier, getSupplierRouter, getSupplierHealth } = require("../lib/supplier");
+
+const cedis = (n) => "GH₵" + Number(n || 0).toFixed(2);
+const pesewas = (n) => Math.round(Number(n) * 100);
 
 async function handler(req, res) {
   const url = new URL(req.url, "http://local");
@@ -53,6 +60,113 @@ async function handler(req, res) {
     if (req.method !== "GET") return json(res, 405, { error: "GET only" });
     const requests = await db.select({ from: "website_requests", order: "id.desc", limit: 100 });
     return json(res, 200, { requests });
+  }
+
+  /* ---- POST /api/admin/website-requests/confirm-payment ----
+     Operator reconciliation for a website deposit the signed webhook could not
+     settle (missed callback, checkout_unknown, or an amount mismatch left in
+     payment_review). It does NOT weaken the payment rule, it repeats it:
+       • the operator must attest they verified the charge in Valmont-Pay,
+       • a real gateway reference must be recorded (unique, auditable),
+       • the received amount must match the request to the pesewa,
+       • the write is a conditional claim (provider_reference is.null), so a
+         webhook arriving at the same moment can never be overwritten.
+     Money fields are the only ones touched — build progress lives elsewhere. */
+  if (pathname.includes("/website-requests/confirm-payment")) {
+    if (req.method !== "POST") return json(res, 405, { error: "POST only" });
+    const body = await readRawBody(req).then((b) => {
+      try { return JSON.parse(b); } catch { return null; }
+    });
+    if (!body) return json(res, 400, { error: "Invalid JSON" });
+    if (body.verified_in_valmontpay !== true) {
+      return json(res, 400, { error: "Verify the charge in Valmont-Pay first — this records a payment you have already seen on the gateway." });
+    }
+    const reference = String(body.reference || "");
+    if (!websiteDeposits.REF.test(reference)) return json(res, 400, { error: "Invalid request reference" });
+    const row = await websiteDeposits.find(reference);
+    if (!row) return json(res, 404, { error: "Request not found" });
+    if (row.provider_reference) {
+      return json(res, 409, { error: `Already confirmed against gateway reference ${row.provider_reference} — nothing to record.` });
+    }
+    const gatewayReference = String(body.gateway_reference || "").trim().slice(0, 120);
+    if (gatewayReference.length < 4) {
+      return json(res, 400, { error: "Enter the Valmont-Pay gateway reference for this charge" });
+    }
+    const received = Number(body.received_amount);
+    if (!Number.isFinite(received) || received <= 0) {
+      return json(res, 400, { error: "Enter the amount Valmont-Pay shows as received" });
+    }
+    if (pesewas(received) !== pesewas(row.amount) || Math.abs(received * 100 - pesewas(received)) > 0.000001) {
+      return json(res, 409, {
+        error: `Amount mismatch: Valmont-Pay shows ${cedis(received)} but this request is ${cedis(row.amount)}. Left unconfirmed — do not start work.`,
+      });
+    }
+    let claimed;
+    try {
+      claimed = await db.update("website_requests", {
+        provider_reference: gatewayReference,
+        received_amount: Number(received.toFixed(2)),
+        status: "paid",
+        paid_at: new Date().toISOString(),
+      }, { id: `eq.${row.id}`, provider_reference: "is.null" });
+    } catch (err) {
+      const duplicate = /duplicate key|provider_reference/i.test(String(err.message || ""));
+      if (duplicate) {
+        return json(res, 409, { error: "That gateway reference is already recorded against another payment. Check it in Valmont-Pay." });
+      }
+      throw err;
+    }
+    if (!claimed || !claimed.length) {
+      return json(res, 409, { error: "A signed webhook confirmed this payment first — refresh the list." });
+    }
+    console.info(`[admin] website deposit ${reference} confirmed by ${admin.actor || "administrator"} against ${gatewayReference}`);
+    return json(res, 200, { ok: true, reference, request: claimed[0] });
+  }
+
+  /* ---- POST /api/admin/website-requests/build-status ----
+     Build workflow only (not_started → started → completed). It writes nothing
+     but build_status/build_status_at/build_status_by, and it refuses to advance
+     a request whose payment is not confirmed — the same rule the admin card
+     shows as "DO NOT START WORK". */
+  if (pathname.includes("/website-requests/build-status")) {
+    if (req.method !== "POST") return json(res, 405, { error: "POST only" });
+    const body = await readRawBody(req).then((b) => {
+      try { return JSON.parse(b); } catch { return null; }
+    });
+    const reference = String(body?.reference || "");
+    if (!websiteDeposits.REF.test(reference)) return json(res, 400, { error: "Invalid request reference" });
+    const next = String(body?.build_status || "");
+    if (!["not_started", "started", "completed"].includes(next)) {
+      return json(res, 400, { error: "Build status must be not_started, started or completed" });
+    }
+    const row = await websiteDeposits.find(reference);
+    if (!row) return json(res, 404, { error: "Request not found" });
+    const paymentConfirmed = row.status === "paid"
+      && Boolean(row.provider_reference)
+      && row.received_amount != null
+      && pesewas(row.received_amount) === pesewas(row.amount);
+    if (next !== "not_started" && !paymentConfirmed) {
+      return json(res, 409, {
+        error: "Payment is not confirmed for this request — do not start work. Verify it in Valmont-Pay, then confirm it here.",
+      });
+    }
+    let updated;
+    try {
+      updated = await db.update("website_requests", {
+        build_status: next,
+        build_status_at: new Date().toISOString(),
+        build_status_by: String(admin.actor || "administrator").slice(0, 80),
+      }, { id: `eq.${row.id}` });
+    } catch (err) {
+      if (/build_status/i.test(String(err.message || ""))) {
+        return json(res, 409, {
+          error: "Build tracking is not enabled on the database yet — run migration 2026-12-07_website_request_build_status.sql in Supabase, then try again.",
+        });
+      }
+      throw err;
+    }
+    if (!updated || !updated.length) return json(res, 404, { error: "Request not found" });
+    return json(res, 200, { ok: true, reference, build_status: next, request: updated[0] });
   }
 
   // 2. /api/admin/float

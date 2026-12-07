@@ -119,22 +119,387 @@
     })
   );
 
+  /* ---------- website build requests (Admin → Website Requests) ----------
+     LAYOUT ONLY. Every value rendered here comes straight from the stored
+     request row; nothing is inferred or invented. The payment badge is
+     derived, never guessed: green only when the signed gateway reference is
+     recorded AND the received amount matches the request amount to the pesewa
+     AND the row itself says "paid". Anything else is an explicit
+     "do not start work" warning. */
+
+  /* Brand colours customers actually type into the free-text box. Longest name
+     wins, so "royal blue" is never read as plain "blue". A colour we do not
+     recognise still shows as a labelled, hatched dot — never a made-up hex. */
+  const COLOUR_WORDS = [
+    ["forest green", "#1f6b3a"], ["dark green", "#14663a"], ["olive green", "#7d8a3a"],
+    ["royal blue", "#2f56c9"], ["light blue", "#8fc4ec"], ["sky blue", "#4aa8e0"],
+    ["baby blue", "#a7d3f0"], ["dark blue", "#123a6b"], ["navy blue", "#16294d"],
+    ["hot pink", "#e8479c"], ["dark red", "#a3162a"], ["wine red", "#7a2233"],
+    ["off white", "#f6f4ee"], ["rose gold", "#b76e79"], ["dark grey", "#5b616b"],
+    ["dark gray", "#5b616b"], ["light grey", "#c8cdd6"], ["light gray", "#c8cdd6"],
+    ["navy", "#16294d"], ["blue", "#1f6feb"], ["white", "#ffffff"], ["black", "#14161a"],
+    ["charcoal", "#3a3f47"], ["grey", "#8a9099"], ["gray", "#8a9099"], ["silver", "#c3c8cf"],
+    ["red", "#d92d20"], ["maroon", "#7b1e2b"], ["burgundy", "#6d1a2c"], ["wine", "#7a2233"],
+    ["coral", "#ff7a66"], ["pink", "#ef6fa4"], ["rose", "#e8547c"], ["magenta", "#c2369c"],
+    ["orange", "#f0821e"], ["amber", "#f2a93b"], ["gold", "#d4a017"], ["yellow", "#f5c518"],
+    ["mustard", "#d3a717"], ["cream", "#f6efdc"], ["ivory", "#fbf8ef"], ["beige", "#e3d5b8"],
+    ["tan", "#cdae82"], ["khaki", "#b3a06f"], ["brown", "#7b4f2c"], ["bronze", "#a9772f"],
+    ["copper", "#b06a3b"], ["green", "#1f9d55"], ["mint", "#a8e6c3"], ["olive", "#7d8a3a"],
+    ["lime", "#a3d92f"], ["teal", "#0f8a8a"], ["turquoise", "#2ec4b6"], ["aqua", "#3ec9d6"],
+    ["cyan", "#22b8cf"], ["purple", "#7a4bd0"], ["violet", "#8b5cf6"], ["indigo", "#4055c8"],
+    ["lavender", "#b3a4ec"], ["plum", "#7d3b62"], ["mauve", "#c79ad0"], ["slate", "#5b6b80"],
+    ["denim", "#2c4a70"], ["sand", "#dcc79c"], ["peach", "#ffc9a3"],
+  ].sort((a, b) => b[0].length - a[0].length);
+
+  const BUILD_STEPS = { not_started: "Not started", started: "Work started", completed: "Completed" };
+  const money = (n) => "GH₵ " + Number(n || 0).toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const digits = (value) => String(value == null ? "" : value).replace(/\D/g, "");
+  const pesewas = (n) => Math.round(Number(n) * 100);
+
+  /** Ghana numbers are stored as 0XXXXXXXXX; WhatsApp and tel: need 233XXXXXXXXX. */
+  function intlPhone(phone) {
+    const d = digits(phone);
+    if (d.startsWith("233")) return d;
+    if (d.startsWith("0") && d.length === 10) return "233" + d.slice(1);
+    return d;
+  }
+  function prettyPhone(phone) {
+    const d = digits(phone);
+    const local = d.startsWith("233") && d.length === 12 ? "0" + d.slice(3) : d;
+    return local.length === 10 ? `${local.slice(0, 3)} ${local.slice(3, 6)} ${local.slice(6)}` : (d || "—");
+  }
+  /** "2026-12-07T19:16:00Z" → "07 Dec 2026, 7:16pm" (Accra time, GMT). */
+  function whenText(iso) {
+    if (!iso) return "";
+    const date = new Date(iso);
+    if (isNaN(date.getTime())) return "";
+    const text = new Intl.DateTimeFormat("en-GB", {
+      day: "2-digit", month: "short", year: "numeric",
+      hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Africa/Accra",
+    }).format(date);
+    return text.replace(/[\s\u00a0\u202f]+(am|pm)$/i, "$1");
+  }
+  /** Free-text list → items. Splits on line breaks, commas, semicolons, bullets. */
+  function splitItems(raw, pattern, max) {
+    const text = String(raw == null ? "" : raw).trim();
+    if (!text) return [];
+    return text
+      .split(pattern)
+      .map((item) => item.replace(/^[-*\s]+/, "").replace(/[\s.]+$/, "").trim())
+      .filter((item) => item.length > 1)
+      .slice(0, max);
+  }
+  const parseItems = (raw, max) => splitItems(raw, /[\n;,•·]+|\.\s+|\s+[|]\s+/, max || 24);
+  /** Brand colours → [{ label, hex|null }]. Splits "navy blue and orange" too,
+      and accepts a typed hex code. Never invents a colour it does not know. */
+  function parseColours(raw) {
+    return splitItems(raw, /[\n;,|/]+|\s+(?:and|&|\+)\s+/i, 12).map((token) => {
+      const literal = /^#?([0-9a-f]{6})$/i.exec(token.replace(/\s+/g, ""));
+      if (literal) return { label: token, hex: "#" + literal[1].toLowerCase() };
+      const lower = token.toLowerCase();
+      const hit = COLOUR_WORDS.find(([name]) => lower === name || lower.includes(name));
+      return { label: token, hex: hit ? hit[1] : null };
+    });
+  }
+  /** Payment truth, read from the row: gateway reference + exact amount match. */
+  function paymentState(r) {
+    const expected = pesewas(r.amount);
+    const received = r.received_amount == null || r.received_amount === "" ? null : Number(r.received_amount);
+    const gateway = Boolean(r.provider_reference);
+    const matched = received != null && Number.isFinite(received) && pesewas(received) === expected;
+    const paid = gateway && matched && r.status === "paid";
+    if (paid) return { paid: true, gateway, received, matched, tone: "paid", label: "PAID — CONFIRMED" };
+    if (gateway && received != null && !matched) {
+      return { paid: false, gateway, received, matched, tone: "review", label: "PAYMENT NOT CONFIRMED — AMOUNT MISMATCH" };
+    }
+    return { paid: false, gateway, received, matched, tone: "unpaid", label: "PAYMENT NOT CONFIRMED — DO NOT START WORK" };
+  }
+  const buildStatus = (r) => (BUILD_STEPS[r.build_status] ? r.build_status : "not_started");
+
+  function swatches(colours) {
+    if (!colours.length) return '<span class="wr-none">No colours given</span>';
+    return `<div class="wr-swatches">${colours.map((c) =>
+      `<span class="wr-swatch"><span class="wr-dot${c.hex ? "" : " unknown"}"${c.hex ? ` style="background:${c.hex}"` : ""}></span>${escapeHtml(c.label)}</span>`
+    ).join("")}</div>`;
+  }
+
+  function requestCard(r) {
+    const pay = paymentState(r);
+    const build = buildStatus(r);
+    const colours = parseColours(r.colours);
+    const features = parseItems(r.features, 24);
+    const networks = Array.isArray(r.networks) ? r.networks : [];
+    const notes = String(r.notes || "").trim();
+    const domain = String(r.domain || "").trim();
+    const international = intlPhone(r.phone);
+    const created = whenText(r.created_at);
+    const waText = encodeURIComponent(
+      `Hello ${r.customer_name || ""}, this is Valmont Data about your ${r.package} website request for ${r.business} (reference ${r.reference}).`.replace(/\s+/g, " ").trim()
+    );
+
+    const gatewayLine = pay.gateway
+      ? `<span class="yes">confirmed</span> · ${escapeHtml(r.provider_reference)}`
+      : `<span class="no">not confirmed</span>`;
+    const receivedLine = pay.received == null
+      ? `<span class="no">not confirmed</span>`
+      : `<b>${money(pay.received)}</b>${pay.matched ? "" : ` <span class="no">(expected ${money(r.amount)})</span>`}`;
+    const statusLine = [
+      `Status: ${escapeHtml(String(r.status || "unknown").replace(/_/g, " "))}`,
+      r.paid_at ? `Paid ${whenText(r.paid_at)}` : "",
+      r.status === "checkout_unknown" ? "Checkout needs reconciliation in Valmont-Pay" : "",
+    ].filter(Boolean).join(" · ");
+
+    const buildAt = r.build_status_at ? whenText(r.build_status_at) : "";
+    const buildNext = build === "not_started" ? "started" : build === "started" ? "completed" : null;
+    const buildLabel = buildNext === "started" ? "Mark as Started" : buildNext === "completed" ? "Mark as Completed" : "✓ Build completed";
+    const buildBlocked = !pay.paid && buildNext === "started";
+    const progress = `<span class="wr-progress">Build progress: <span class="tag ${build}">${escapeHtml(BUILD_STEPS[build])}</span>${
+      buildAt ? `<b>${escapeHtml(buildAt)}</b>${r.build_status_by ? ` · ${escapeHtml(r.build_status_by)}` : ""}` : "no build update recorded yet"
+    }</span>`;
+
+    return `
+      <article class="wr-card is-${pay.tone}">
+        <div class="wr-head">
+          <div class="wr-head-main">
+            <p class="wr-kicker">Website build request</p>
+            <h4 class="wr-title">${escapeHtml(r.business || "Unnamed business")} <span class="wr-dash">—</span> <span class="wr-package">${escapeHtml(r.package || "—")}</span></h4>
+            <p class="wr-helper">Only signed, amount-matched payments are marked paid.</p>
+          </div>
+          <div class="wr-head-side">
+            <span class="wr-badge ${pay.tone}">${escapeHtml(pay.label)}</span>
+            <p class="wr-check-line">Gateway: ${gatewayLine}</p>
+            <p class="wr-check-line">Received: ${receivedLine}</p>
+            <p class="wr-status-line">${statusLine}</p>
+          </div>
+        </div>
+
+        <div class="wr-grid">
+          <div class="wr-cell">
+            <span class="wr-label">Amount</span>
+            <span class="wr-amount">${money(r.amount)}</span>
+            <span class="wr-amount-note">${escapeHtml(r.package || "")} deposit · balance due on delivery</span>
+          </div>
+          <div class="wr-cell">
+            <span class="wr-label">Date</span>
+            <span class="wr-value">${escapeHtml(created || "—")}</span>
+          </div>
+          <div class="wr-cell">
+            <span class="wr-label">Reference</span>
+            <span class="wr-ref">
+              <code>${escapeHtml(r.reference || "—")}</code>
+              <button class="wr-copy" type="button" data-wr-copy="${escapeHtml(r.reference || "")}">Copy</button>
+            </span>
+          </div>
+          <div class="wr-cell">
+            <span class="wr-label">Contact</span>
+            <span class="wr-value">${escapeHtml(r.customer_name || "—")}</span>
+            <span class="wr-contact-links">
+              <a href="tel:+${escapeHtml(international)}">📞 ${escapeHtml(prettyPhone(r.phone))}</a>
+              <a class="wa" href="https://wa.me/${escapeHtml(international)}?text=${waText}" target="_blank" rel="noopener">💬 WhatsApp</a>
+            </span>
+          </div>
+        </div>
+
+        <div class="wr-details">
+          <div class="wr-box">
+            <span class="wr-label">Colours</span>
+            ${swatches(colours)}
+          </div>
+          <div class="wr-box">
+            <span class="wr-label">Domain</span>
+            ${domain
+              ? `<span class="wr-domain">${escapeHtml(domain)}</span><div class="wr-domain-sub"><span class="wr-sub-label">Site colours</span>${swatches(colours)}</div>`
+              : '<span class="wr-none">No domain provided — we will register one with the customer</span>'}
+          </div>
+          <div class="wr-box">
+            <span class="wr-label">Networks</span>
+            ${networks.length
+              ? `<div class="wr-pills">${networks.map((n) => {
+                  const key = String(n || "").toLowerCase().replace(/[^a-z]/g, "");
+                  return `<span class="wr-pill ${escapeHtml(key)}">${escapeHtml(NET_NAMES[key] || n)}</span>`;
+                }).join("")}</div>`
+              : '<span class="wr-none">No networks selected</span>'}
+          </div>
+          <div class="wr-box">
+            <span class="wr-label">Features</span>
+            ${features.length
+              ? `<ul class="wr-checks">${features.map((f) => `<li>${escapeHtml(f)}</li>`).join("")}</ul>`
+              : '<span class="wr-none">No features listed</span>'}
+          </div>
+          <div class="wr-box wide">
+            <span class="wr-label">Notes</span>
+            <p class="wr-notes${notes ? "" : " empty"}">${escapeHtml(notes || "No notes provided")}</p>
+          </div>
+        </div>
+
+        <div class="wr-actions">
+          ${progress}
+          <div class="wr-buttons">
+            ${pay.paid
+              ? `<button class="wr-btn done" type="button" disabled>✓ Payment confirmed</button>`
+              : `<button class="wr-btn solid" type="button" data-wr-confirm="${escapeHtml(r.reference || "")}">Confirm Payment</button>`}
+            <a class="wr-btn wa" href="https://wa.me/${escapeHtml(international)}?text=${waText}" target="_blank" rel="noopener">Message Customer</a>
+            <button class="wr-btn${buildNext ? "" : " done"}" type="button"${buildNext ? ` data-wr-build="${escapeHtml(r.reference || "")}" data-wr-next="${buildNext}"` : ""}${buildNext && !buildBlocked ? "" : " disabled"}>${escapeHtml(buildLabel)}</button>
+          </div>
+          ${buildBlocked ? '<span class="wr-action-hint">⚠ Payment is not confirmed for this request — work cannot be marked as started.</span>' : ""}
+        </div>
+      </article>`;
+  }
+
+  /** Clipboard write with the legacy fallback used elsewhere in the console. */
+  async function copyText(text) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch { /* fall through */ }
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    let copied = false;
+    try { copied = document.execCommand("copy"); } catch { copied = false; }
+    area.remove();
+    return copied;
+  }
+
+  let websiteRequestRows = [];
+  let confirmTarget = null;
+
   async function loadWebsiteRequests() {
     const host = $("#websiteRequests");
+    const summary = $("#websiteRequestSummary");
+    if (!host) return;
     try {
       const result = await api("/api/admin/website-requests");
-      host.innerHTML = result.requests.length ? result.requests.map((r) => `
-        <article style="background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:12px;overflow-wrap:anywhere">
-          <b>${escapeHtml(r.business)}</b> · ${escapeHtml(r.package)} · ${fmt(r.amount)} · <b>${escapeHtml(r.status)}</b>
-          <p>Reference: ${escapeHtml(r.reference)} · ${escapeHtml(r.created_at)}</p>
-          <p>Gateway reference: ${escapeHtml(r.provider_reference || "Not confirmed")} · Received: ${r.received_amount == null ? "Not confirmed" : fmt(r.received_amount)}</p>
-          <p>Contact: ${escapeHtml(r.customer_name)} · ${escapeHtml(r.phone)}</p>
-          <p>Colours: ${escapeHtml(r.colours)} · Domain: ${escapeHtml(r.domain || "Not provided")} · Networks: ${escapeHtml((r.networks || []).join(", "))}</p>
-          <p>Features: ${escapeHtml(r.features || "Not provided")}</p><p>Notes: ${escapeHtml(r.notes || "Not provided")}</p>
-        </article>`).join("") : '<p>No website requests yet.</p>';
+      websiteRequestRows = result.requests || [];
+      if (summary) {
+        const paidCount = websiteRequestRows.filter((r) => paymentState(r).paid).length;
+        summary.innerHTML = websiteRequestRows.length
+          ? `<b>${websiteRequestRows.length}</b> request${websiteRequestRows.length === 1 ? "" : "s"} · <b>${paidCount}</b> paid &amp; confirmed · <b>${websiteRequestRows.length - paidCount}</b> not confirmed`
+          : "";
+      }
+      host.innerHTML = websiteRequestRows.length
+        ? websiteRequestRows.map(requestCard).join("")
+        : "<p>No website requests yet — they appear here the moment a customer submits the build-your-website form.</p>";
+
+      $$("[data-wr-copy]", host).forEach((button) =>
+        button.addEventListener("click", async () => {
+          const value = button.dataset.wrCopy;
+          if (!value) return;
+          const copied = await copyText(value);
+          const original = button.textContent;
+          button.textContent = copied ? "Copied ✓" : "Select all";
+          button.classList.toggle("done", copied);
+          setTimeout(() => { button.textContent = original; button.classList.remove("done"); }, 2000);
+        })
+      );
+
+      $$("[data-wr-confirm]", host).forEach((button) =>
+        button.addEventListener("click", () => openConfirmPayment(button.dataset.wrConfirm))
+      );
+
+      $$("[data-wr-build]", host).forEach((button) =>
+        button.addEventListener("click", () => markBuildStatus(button))
+      );
     } catch (err) { host.textContent = 'Could not load website requests: ' + err.message; }
   }
   $("#refreshWebsiteRequests")?.addEventListener("click", loadWebsiteRequests);
+
+  /* ---------- confirm payment (operator reconciliation only) ----------
+     The signed Valmont-Pay webhook stays the normal path. This modal exists for
+     the cases the webhook could not settle, and it holds the same line: the
+     operator must have checked the transaction in Valmont-Pay, must record the
+     gateway reference, and the amount must match the request exactly. */
+  function openConfirmPayment(reference) {
+    const row = websiteRequestRows.find((r) => r.reference === reference);
+    const modal = $("#wrConfirmModal");
+    if (!row || !modal) return;
+    confirmTarget = row;
+    $("#wrConfirmRef").textContent = row.reference;
+    $("#wrConfirmBusiness").textContent = `${row.business} — ${row.package}`;
+    $("#wrConfirmExpected").textContent = money(row.amount);
+    $("#wrConfirmGateway").value = row.provider_reference || "";
+    $("#wrConfirmAmount").value = Number(row.amount).toFixed(2);
+    $("#wrConfirmAttest").checked = false;
+    const message = $("#wrConfirmMsg");
+    message.textContent = "";
+    message.className = "wr-modal-msg";
+    $("#wrConfirmSubmit").disabled = false;
+    $("#wrConfirmSubmit").textContent = "Record confirmed payment";
+    modal.hidden = false;
+    setTimeout(() => $("#wrConfirmGateway").focus(), 40);
+  }
+  function closeConfirmPayment() {
+    const modal = $("#wrConfirmModal");
+    if (modal) modal.hidden = true;
+    confirmTarget = null;
+  }
+  $$("[data-wr-close]").forEach((element) => element.addEventListener("click", closeConfirmPayment));
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && $("#wrConfirmModal") && !$("#wrConfirmModal").hidden) closeConfirmPayment();
+  });
+
+  $("#wrConfirmSubmit")?.addEventListener("click", async () => {
+    if (!confirmTarget) return;
+    const button = $("#wrConfirmSubmit");
+    const message = $("#wrConfirmMsg");
+    const say = (text, tone) => { message.textContent = text; message.className = "wr-modal-msg " + tone; };
+    const gateway = $("#wrConfirmGateway").value.trim();
+    const amount = Number($("#wrConfirmAmount").value);
+
+    if (!$("#wrConfirmAttest").checked) return say("Tick the box to confirm you checked this payment in Valmont-Pay.", "bad");
+    if (gateway.length < 4) return say("Enter the gateway reference Valmont-Pay shows for this transaction.", "bad");
+    if (!Number.isFinite(amount) || amount <= 0) return say("Enter the amount Valmont-Pay shows as received.", "bad");
+    if (pesewas(amount) !== pesewas(confirmTarget.amount)) {
+      return say(`Amount mismatch: Valmont-Pay shows ${money(amount)} but this request is ${money(confirmTarget.amount)}. Correct the amount or leave it for review.`, "bad");
+    }
+
+    button.disabled = true;
+    button.textContent = "Recording…";
+    try {
+      await api("/api/admin/website-requests/confirm-payment", {
+        method: "POST",
+        body: JSON.stringify({
+          reference: confirmTarget.reference,
+          gateway_reference: gateway,
+          received_amount: amount,
+          verified_in_valmontpay: true,
+        }),
+      });
+      say("Payment recorded as confirmed.", "good");
+      setTimeout(closeConfirmPayment, 500);
+      loadWebsiteRequests();
+    } catch (err) {
+      say(err.message, "bad");
+      button.disabled = false;
+      button.textContent = "Record confirmed payment";
+    }
+  });
+
+  /* ---------- build progress: started / completed ----------
+     Workflow state only. It never touches the payment fields, and the API
+     refuses to advance a request whose payment is not confirmed. */
+  async function markBuildStatus(button) {
+    const reference = button.dataset.wrBuild;
+    const next = button.dataset.wrNext;
+    if (!reference || !next) return;
+    const word = next === "completed" ? "completed" : "started";
+    if (!window.confirm(`Mark ${reference} as ${word}?`)) return;
+    button.disabled = true;
+    try {
+      await api("/api/admin/website-requests/build-status", {
+        method: "POST",
+        body: JSON.stringify({ reference, build_status: next }),
+      });
+    } catch (err) {
+      alert(err.message);
+    }
+    loadWebsiteRequests();
+  }
 
   /* ---------- float + supplier wallet ---------- */
   async function loadFloat() {

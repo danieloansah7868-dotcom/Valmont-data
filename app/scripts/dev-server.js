@@ -39,6 +39,21 @@ if (process.env.SEED_DEMO === "1") {
   demoSeed = require("../lib/supabase").seedDemo();
 }
 
+/* Demo website-build requests — mock DB only (see DEMO_WEBSITE_REQUESTS in
+   lib/demo-data.js). They give Admin → Website Requests something readable in
+   all three payment states the card has to render. They are never seeded
+   against a real database: a website deposit is only ever created by a customer
+   submitting build-your-website.html, and its payment only ever confirmed by a
+   signed Valmont-Pay webhook. */
+const { DEMO_WEBSITE_REQUESTS } = require("../lib/demo-data");
+if (process.env.SEED_DEMO === "1" && process.env.SUPABASE_MOCK === "1") {
+  (async () => {
+    const { db } = require("../lib/supabase");
+    if ((await db.select({ from: "website_requests" })).length) return;
+    for (const row of DEMO_WEBSITE_REQUESTS) await db.insert("website_requests", row);
+  })().catch((err) => console.error("  Demo website requests skipped:", err.message));
+}
+
 const adminRouter = require("../api/admin.js");
 const accountRouter = require("../api/account.js");
 const authRouter = require("../api/auth/customer.js");
@@ -91,6 +106,9 @@ const routes = {
   "GET /api/admin/orders": adminRouter,
   "POST /api/admin/orders/retry": adminRouter,
   "POST /api/admin/orders/refund-complete": adminRouter,
+  "GET /api/admin/website-requests": adminRouter,
+  "POST /api/admin/website-requests/confirm-payment": adminRouter,
+  "POST /api/admin/website-requests/build-status": adminRouter,
   "GET /api/admin/pl": adminRouter,
   "GET /api/admin/webhooks": adminRouter,
   "GET /api/admin/overview": adminRouter,
@@ -229,5 +247,6 @@ server.listen(PORT, "0.0.0.0", () => {
   console.log(`  Auto sweep  : curl http://localhost:${PORT}/api/cron/autoreload`);
   if (demoSeed && demoSeed.skipped) console.log(`  Demo seed  : present (skipped — orders already loaded)`);
   else if (demoSeed) console.log(`  Demo seed  : ${demoSeed.counts.orders} orders, ${demoSeed.counts.customers} customers, ${demoSeed.counts.float_ledger} float entries (SEED_DEMO=1)`);
+  if (demoSeed) console.log(`  Demo builds: ${DEMO_WEBSITE_REQUESTS.length} website-build requests → Admin → Website Requests (paid / awaiting / mismatch)`);
   console.log("");
 });
