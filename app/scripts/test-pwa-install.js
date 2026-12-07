@@ -196,6 +196,12 @@ function makeWorld({ ua = IOS, path_ = '/index.html', standalone = false, styles
   };
 }
 
+/* Some paths (the native prompt's userChoice) resolve on a microtask, so the
+   assertions run inside an async main. */
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+(async () => {
+
 section('iPhone / Safari — no beforeinstallprompt exists');
 {
   const w = makeWorld({ ua: IOS, path_: '/index.html' });
@@ -390,6 +396,38 @@ section('The service worker precaches the install path');
   ok(version >= 37, 'cache bumped to v' + version + ' for the new shell');
 }
 
+section('Once per visit — "remind me next visit" means the next visit');
+{
+  const session = {};   // one browser tab browsing several pages
+  const p1 = makeWorld({ ua: IOS, path_: '/index.html', session });
+  p1.fire('scroll'); p1.arm();
+  ok(!!p1.sheet(), 'page 1: the sheet appears');
+  p1.click('[data-vd-later]');
+  ok(!p1.store['vd-install-dismissed'], 'page 1: not muted for a week (instruction mode)');
+
+  const p2 = makeWorld({ ua: IOS, path_: '/bundles/mtn/10gb.html', session });
+  p2.fire('scroll'); p2.arm();
+  ok(!p2.sheet(), 'page 2 of the same visit: it does not nag again');
+
+  const p3 = makeWorld({ ua: IOS, path_: '/about.html', session: {} });
+  p3.fire('scroll'); p3.arm();
+  ok(!!p3.sheet(), 'a later visit (new session) may ask again');
+}
+
+section('A declined native prompt is a real "no"');
+{
+  const w = makeWorld({ ua: ANDROID_CHROME, path_:'/index.html' });
+  w.fireInstallPrompt(); w.fire('scroll'); w.arm();
+  ok(/>Install app</.test(w.sheetHtml()), 'the one-tap offer is on screen');
+  w.setChoice('dismissed');
+  w.click('[data-vd-go]');
+  await tick();
+  ok(w.sheet().removed === true, 'turning down the browser dialog closes our sheet');
+  ok(!!w.store['vd-install-dismissed'], 'and mutes the offer for 7 days — it does not chase them with manual steps');
+}
+
 console.log('\n' + '─'.repeat(62));
 if (fails) { console.log(`PWA INSTALL SUITE: ${fails} of ${checks} checks FAILED`); process.exit(1); }
 console.log(`PWA INSTALL SUITE: all ${checks} checks passed`);
+
+})().catch((err) => { console.error(err); process.exit(1); });

@@ -48,6 +48,7 @@
   /* ------------------------------------------------------------------ */
   const DISMISS_KEY = 'vd-install-dismissed';   // timestamp; suppresses for a week
   const VIEWS_KEY = 'vd-install-views';         // page views this session
+  const SHOWN_KEY = 'vd-install-shown';         // already offered this session
   const REASK_MS = 7 * 24 * 3600 * 1000;
   const ARM_MS = 12000;                         // never interrupt the first 12s
   const ICON = '/assets/img/valmont-data-favicon.png?v=2';
@@ -84,9 +85,21 @@
   let sheet = null;
   let armed = false;
   let engaged = false;
-  let shownThisSession = false;
   let views = 0;
-  try { views = Number(sessionStorage.getItem(VIEWS_KEY) || 0) + 1; sessionStorage.setItem(VIEWS_KEY, String(views)); } catch (e) { views = 1; }
+  /* Session-scoped, not page-scoped: a visitor who browses five pages must not
+     get the same sheet five times, and "Remind me next visit" has to mean the
+     next visit rather than the next click. sessionStorage survives navigation
+     inside the tab and dies with it, which is exactly that meaning. */
+  let shownThisSession = false;
+  try {
+    views = Number(sessionStorage.getItem(VIEWS_KEY) || 0) + 1;
+    sessionStorage.setItem(VIEWS_KEY, String(views));
+    shownThisSession = sessionStorage.getItem(SHOWN_KEY) === '1';
+  } catch (e) { views = 1; }
+  const markShown = () => {
+    shownThisSession = true;
+    try { sessionStorage.setItem(SHOWN_KEY, '1'); } catch (e) { /* private mode */ }
+  };
   let dismissedAt = Number(readStore(DISMISS_KEY)) || 0;
 
   /** Which install path this device can actually take. */
@@ -311,15 +324,15 @@ html.is-welcoming .vd-inst { display: none; }
       deferredPrompt = null;
       try { prompt.prompt(); } catch (e) { /* browser refused — fall back to steps */ }
       const choice = await prompt.userChoice.catch(() => ({ outcome: 'dismissed' }));
-      closeSheet();
       if (choice && choice.outcome === 'accepted') {
+        closeSheet();
         toast('Valmont Data installed 🎉 Look for the icon on your home screen.');
-      } else if (isMobile()) {
-        // The native sheet went away without an install: show the manual taps
-        // so the visitor is not left with nothing.
-        deferredPrompt = null;
-        openSheet(true);
+        return;
       }
+      // They saw the browser's own install dialog and turned it down. Chasing
+      // that with our manual steps would be nagging, so treat it as "not now"
+      // and stay quiet for a week.
+      dismiss(true);
       return;
     }
     dismiss(true); // instruction modes: nothing to run, stop asking for a week
@@ -342,13 +355,15 @@ html.is-welcoming .vd-inst { display: none; }
     sheet.innerHTML = sheetHtml(mode);
     document.body.appendChild(sheet);
     wireSheet(mode);
-    shownThisSession = true;
+    markShown();
   }
 
   function wireSheet(mode) {
     sheet.querySelector('[data-vd-go]').addEventListener('click', () => primaryAction(mode));
     sheet.querySelectorAll('[data-vd-close]').forEach((n) => n.addEventListener('click', () => dismiss(false)));
     sheet.querySelector('[data-vd-later]').addEventListener('click', () => dismiss(mode === 'prompt'));
+    // Re-rendering an open sheet calls this again — do not stack listeners.
+    document.removeEventListener('keydown', onKeydown);
     document.addEventListener('keydown', onKeydown);
     const go = sheet.querySelector('[data-vd-go]');
     setTimeout(() => { try { go.focus({ preventScroll: true }); } catch (e) { go.focus(); } }, 60);
