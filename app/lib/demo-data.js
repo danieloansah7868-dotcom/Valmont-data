@@ -460,20 +460,18 @@ function summarize(data) {
 /* ---------- demo website-build requests (mock DB preview only) ----------
    Deliberately NOT part of buildDemo(): scripts/seed-demo.js generates SQL for
    a real database from buildDemo(), and website deposits must never be faked
-   into production. These four rows exist so `SEED_DEMO=1 npm run dev` shows
-   Admin → Website Requests in every payment state the card must render:
+   into production. These three rows exist so `SEED_DEMO=1 npm run dev` shows
+   Admin → Website Requests in the UNCONFIRMED states the card must render —
+   none of them is green, because a demo row must never look like confirmed
+   money. The green "PAID — CONFIRMED" badge is exercised by the test suite
+   (scripts/test-admin-website-cards.js) against a synthetic row instead:
      • ZACK DATAPLUG       → NOT CONFIRMED (checkout_unknown: no signed gateway
                              reference, no received amount) → red "DO NOT START
                              WORK". Mirrors a real deposit whose checkout never
                              reconciled — it must never show green.
      • AKOSUA BEAUTY HUB   → awaiting payment → red.
      • MENSAH DATA EXPRESS → amount mismatch (received GH₵1,000 of GH₵1,750) →
-                             orange.
-     • DEMO — PAID EXAMPLE → the ONLY green row, and clearly labelled a demo:
-                             signed gateway reference + received amount matching
-                             to the pesewa + status paid from the webhook. It is
-                             not ZACK, so a real unconfirmed request is never
-                             mistaken for a confirmed payment. */
+                             orange. */
 const DEMO_WEBSITE_REQUESTS = [
   {
     reference: "WD-40fcec26d5815c098b3a4bfe30ae24d8",
@@ -535,34 +533,6 @@ const DEMO_WEBSITE_REQUESTS = [
     received_amount: 1000,
     created_at: "2026-12-05T09:05:00.000Z",
     paid_at: null,
-  },
-  {
-    /* The ONLY green row in the demo, and it says so in the business name so it
-       can never be mistaken for a real request. Same GH₵3,250 Auto-Sell tier as
-       ZACK, but here the signed webhook settled: gateway reference present,
-       received_amount equal to the amount to the pesewa, status paid. This is
-       the exact contrast the card must draw — identical money, one red and one
-       green, decided only by the three payment facts. */
-    reference: "WD-0123456789abcdef0123456789abcdef",
-    package: "Auto-Sell",
-    amount: 3250,
-    customer_name: "Demo Customer",
-    phone: "0244000000",
-    business: "SAMPLE PAID ORDER (DEMO)",
-    domain: "samplepaid.example",
-    colours: "Navy, White, Blue",
-    networks: ["MTN", "Telecel"],
-    features: "Customer account, Reseller account, Order tracking, MoMo checkout on the site",
-    notes: "Demo row — shows the green PAID — CONFIRMED badge. Not a real customer request.",
-    status: "paid",
-    checkout_url: "https://valmontpay.app/checkout/demo-sample-paid",
-    provider_reference: "VP-261206-DEMO01",
-    received_amount: 3250,
-    created_at: "2026-12-06T10:00:00.000Z",
-    paid_at: "2026-12-06T10:04:00.000Z",
-    build_status: "started",
-    build_status_at: "2026-12-06T11:30:00.000Z",
-    build_status_by: "administrator",
   },
 ];
 

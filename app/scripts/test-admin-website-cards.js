@@ -145,10 +145,12 @@ assert(card.includes('work cannot be marked as completed'), 'and the hint names 
    paid and showed green, but the real Valmont-Pay screenshot had it as
    checkout_unknown — gateway not confirmed, received not confirmed. These
    assertions feed the ACTUAL demo rows through paymentState so the mock can
-   never silently mark a real-looking request as paid again. */
+   never silently mark a real-looking request as paid again. No demo row is
+   green: a fake "confirmed" deposit must never sit next to real ones. The green
+   badge itself is still covered above by the synthetic `paid` fixture. */
 const { DEMO_WEBSITE_REQUESTS } = require('../lib/demo-data');
 const byBusiness = (name) => DEMO_WEBSITE_REQUESTS.find((r) => r.business === name);
-assert(Array.isArray(DEMO_WEBSITE_REQUESTS) && DEMO_WEBSITE_REQUESTS.length === 4, 'demo seeds four website requests');
+assert(Array.isArray(DEMO_WEBSITE_REQUESTS) && DEMO_WEBSITE_REQUESTS.length === 3, 'demo seeds three website requests');
 
 const zack = byBusiness('ZACK DATAPLUG');
 assert(zack, 'ZACK DATAPLUG demo row exists');
@@ -172,12 +174,7 @@ assert.equal(paymentState(mensah).tone, 'review', 'MENSAH stays amount mismatch 
 assert.equal(paymentState(mensah).paid, false);
 
 const paidRows = DEMO_WEBSITE_REQUESTS.filter((r) => paymentState(r).paid);
-assert.equal(paidRows.length, 1, 'exactly one demo row is paid');
-assert.notEqual(paidRows[0].business, 'ZACK DATAPLUG', 'the paid example is NOT ZACK');
-assert(/SAMPLE|DEMO/i.test(paidRows[0].business), 'the paid row is clearly labelled a sample: ' + paidRows[0].business);
-assert.equal(paidRows[0].status, 'paid');
-assert.ok(paidRows[0].provider_reference, 'the sample paid row carries a gateway reference');
-assert.equal(pesewasLocal(paidRows[0].received_amount), pesewasLocal(paidRows[0].amount), 'sample received matches amount to the pesewa');
-function pesewasLocal(n) { return Math.round(Number(n) * 100); }
+assert.equal(paidRows.length, 0, 'no demo row is green — a fake confirmed payment must never sit beside real ones');
+assert.equal(DEMO_WEBSITE_REQUESTS.filter((r) => r.status === 'paid').length, 0, 'no demo row carries status "paid"');
 
 console.log('Admin website-request card checks passed');
