@@ -133,4 +133,51 @@ card = requestCard({ ...base, business: '<img src=x onerror=alert(1)>', customer
 assert(!card.includes('<script>') && !card.includes('<img src=x') && !card.includes('<svg onload'), 'customer text must never inject markup');
 assert(card.includes('&lt;img src=x onerror=alert(1)&gt;'));
 
+/* ---- an unpaid row already at "started" must not offer an enabled Complete ----
+   Requirement #2: when payment is not confirmed, BOTH build buttons are dead. */
+card = requestCard({ ...base, status: 'checkout_unknown', provider_reference: null, received_amount: null, build_status: 'started' });
+assert(/data-wr-next="completed"[^>]*disabled|disabled[^>]*data-wr-next="completed"/.test(card) || !/data-wr-next="completed"(?![^>]*disabled)/.test(card),
+  'Mark as Completed must be disabled while payment is unconfirmed');
+assert(card.includes('work cannot be marked as completed'), 'and the hint names the blocked step');
+
+/* ---- the shipped demo rows must render exactly the states the brief demands ----
+   This is the regression the user hit: ZACK DATAPLUG (GH₵3,250) was seeded as
+   paid and showed green, but the real Valmont-Pay screenshot had it as
+   checkout_unknown — gateway not confirmed, received not confirmed. These
+   assertions feed the ACTUAL demo rows through paymentState so the mock can
+   never silently mark a real-looking request as paid again. */
+const { DEMO_WEBSITE_REQUESTS } = require('../lib/demo-data');
+const byBusiness = (name) => DEMO_WEBSITE_REQUESTS.find((r) => r.business === name);
+assert(Array.isArray(DEMO_WEBSITE_REQUESTS) && DEMO_WEBSITE_REQUESTS.length === 4, 'demo seeds four website requests');
+
+const zack = byBusiness('ZACK DATAPLUG');
+assert(zack, 'ZACK DATAPLUG demo row exists');
+assert.equal(zack.status, 'checkout_unknown', 'ZACK is checkout_unknown, matching the real screenshot');
+assert.equal(zack.provider_reference, null, 'ZACK has no signed gateway reference');
+assert.equal(zack.received_amount, null, 'ZACK has no confirmed received amount');
+assert.equal(paymentState(zack).paid, false, 'ZACK must NOT read as paid');
+assert.equal(paymentState(zack).tone, 'unpaid', 'ZACK shows the red DO-NOT-START badge');
+card = requestCard(zack);
+assert(card.includes('PAYMENT NOT CONFIRMED — DO NOT START WORK') && card.includes('wr-badge unpaid'),
+  'ZACK card renders red "PAYMENT NOT CONFIRMED — DO NOT START WORK"');
+assert(!card.includes('PAID — CONFIRMED'), 'ZACK card must never show the green badge');
+assert(/data-wr-next="started"(?![^>]*disabled)/.test(card) === false, 'ZACK: Mark as Started is disabled');
+
+const akosua = byBusiness('AKOSUA BEAUTY HUB');
+assert.equal(paymentState(akosua).tone, 'unpaid', 'AKOSUA stays awaiting payment (red)');
+assert.equal(akosua.status, 'awaiting_payment');
+
+const mensah = byBusiness('MENSAH DATA EXPRESS');
+assert.equal(paymentState(mensah).tone, 'review', 'MENSAH stays amount mismatch (orange)');
+assert.equal(paymentState(mensah).paid, false);
+
+const paidRows = DEMO_WEBSITE_REQUESTS.filter((r) => paymentState(r).paid);
+assert.equal(paidRows.length, 1, 'exactly one demo row is paid');
+assert.notEqual(paidRows[0].business, 'ZACK DATAPLUG', 'the paid example is NOT ZACK');
+assert(/SAMPLE|DEMO/i.test(paidRows[0].business), 'the paid row is clearly labelled a sample: ' + paidRows[0].business);
+assert.equal(paidRows[0].status, 'paid');
+assert.ok(paidRows[0].provider_reference, 'the sample paid row carries a gateway reference');
+assert.equal(pesewasLocal(paidRows[0].received_amount), pesewasLocal(paidRows[0].amount), 'sample received matches amount to the pesewa');
+function pesewasLocal(n) { return Math.round(Number(n) * 100); }
+
 console.log('Admin website-request card checks passed');

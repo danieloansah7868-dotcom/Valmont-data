@@ -252,7 +252,10 @@
     const buildAt = r.build_status_at ? whenText(r.build_status_at) : "";
     const buildNext = build === "not_started" ? "started" : build === "started" ? "completed" : null;
     const buildLabel = buildNext === "started" ? "Mark as Started" : buildNext === "completed" ? "Mark as Completed" : "✓ Build completed";
-    const buildBlocked = !pay.paid && buildNext === "started";
+    // Requirement: if payment is not confirmed, BOTH build buttons are disabled
+    // — not just "Mark as Started". An unpaid row that somehow reached "started"
+    // must not offer an enabled "Mark as Completed" (the server 409s it anyway).
+    const buildBlocked = !pay.paid && buildNext !== null;
     const progress = `<span class="wr-progress">Build progress: <span class="tag ${build}">${escapeHtml(BUILD_STEPS[build])}</span>${
       buildAt ? `<b>${escapeHtml(buildAt)}</b>${r.build_status_by ? ` · ${escapeHtml(r.build_status_by)}` : ""}` : "no build update recorded yet"
     }</span>`;
@@ -341,7 +344,7 @@
             <a class="wr-btn wa" href="https://wa.me/${escapeHtml(international)}?text=${waText}" target="_blank" rel="noopener">Message Customer</a>
             <button class="wr-btn${buildNext ? "" : " done"}" type="button"${buildNext ? ` data-wr-build="${escapeHtml(r.reference || "")}" data-wr-next="${buildNext}"` : ""}${buildNext && !buildBlocked ? "" : " disabled"}>${escapeHtml(buildLabel)}</button>
           </div>
-          ${buildBlocked ? '<span class="wr-action-hint">⚠ Payment is not confirmed for this request — work cannot be marked as started.</span>' : ""}
+          ${buildBlocked ? `<span class="wr-action-hint">⚠ Payment is not confirmed for this request — work cannot be marked as ${buildNext === "completed" ? "completed" : "started"}.</span>` : ""}
         </div>
       </article>`;
   }

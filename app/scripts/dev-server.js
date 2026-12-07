@@ -247,6 +247,6 @@ server.listen(PORT, "0.0.0.0", () => {
   console.log(`  Auto sweep  : curl http://localhost:${PORT}/api/cron/autoreload`);
   if (demoSeed && demoSeed.skipped) console.log(`  Demo seed  : present (skipped — orders already loaded)`);
   else if (demoSeed) console.log(`  Demo seed  : ${demoSeed.counts.orders} orders, ${demoSeed.counts.customers} customers, ${demoSeed.counts.float_ledger} float entries (SEED_DEMO=1)`);
-  if (demoSeed) console.log(`  Demo builds: ${DEMO_WEBSITE_REQUESTS.length} website-build requests → Admin → Website Requests (paid / awaiting / mismatch)`);
+  if (demoSeed) console.log(`  Demo builds: ${DEMO_WEBSITE_REQUESTS.length} website-build requests → Admin → Website Requests (ZACK not-confirmed · awaiting · mismatch · 1 labelled SAMPLE paid)`);
   console.log("");
 });
