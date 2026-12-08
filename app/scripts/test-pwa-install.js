@@ -272,11 +272,15 @@ section('When it must stay quiet');
 
   const dismissed = makeWorld({ ua: IOS, store: { 'vd-install-dismissed': String(Date.now() - 3600 * 1000) } });
   dismissed.fire('scroll'); dismissed.arm();
-  ok(!dismissed.sheet(), 'they tapped "Not now" an hour ago → no pop-up for 7 days');
+  ok(!dismissed.sheet(), 'a firm answer an hour ago → the 1-day cool-off holds');
+
+  const cooled = makeWorld({ ua: IOS, store: { 'vd-install-dismissed': String(Date.now() - 2 * 24 * 3600 * 1000) } });
+  cooled.fire('scroll'); cooled.arm();
+  ok(!!cooled.sheet(), '…two days later the cool-off is over and it may ask again');
 
   const fresh = makeWorld({ ua: IOS, store: { 'vd-install-dismissed': String(Date.now() - 8 * 24 * 3600 * 1000) } });
   fresh.fire('scroll'); fresh.arm();
-  ok(!!fresh.sheet(), '…but after a week it may ask again');
+  ok(!!fresh.sheet(), '…and a week-old mute written by an older version has long expired');
 
   const impatient = makeWorld({ ua: IOS });
   impatient.fire('scroll');
@@ -304,12 +308,15 @@ section('Dismiss, escape and the public handle');
   w.fire('scroll'); w.arm();
   w.click('[data-vd-later]');
   ok(w.sheet().removed === true, '"Remind me next visit" closes the sheet');
-  ok(!w.store['vd-install-dismissed'], '…on iOS that is session-only: it does not mute the offer for a week');
+  ok(!w.store['vd-install-dismissed'], '…on iOS that is session-only: it returns on the next visit');
 
   const w2 = makeWorld({ ua: ANDROID_CHROME });
   w2.fireInstallPrompt(); w2.fire('scroll'); w2.arm();
   w2.click('[data-vd-later]');
-  ok(!!w2.store['vd-install-dismissed'], '"Not now" on a real install offer mutes it for 7 days');
+  ok(!w2.store['vd-install-dismissed'], '"Not now" on a real install offer is session-only too');
+  const w2next = makeWorld({ ua: ANDROID_CHROME, session: {} });
+  w2next.fireInstallPrompt(); w2next.fire('scroll'); w2next.arm();
+  ok(!!w2next.sheet(), '…so the one-tap offer is back on the next visit');
 
   const w3 = makeWorld({ ua: IOS, path_: '/admin.html' });
   ok(typeof w3.window.vdInstall.open === 'function', 'window.vdInstall.open() exists on every page');
@@ -322,7 +329,7 @@ section('Dismiss, escape and the public handle');
   w4.fire('scroll'); w4.arm();
   w4.fireDoc('keydown', { key: 'Escape' });
   ok(w4.sheet().removed === true, 'Escape closes the sheet');
-  ok(!w4.store['vd-install-dismissed'], 'closing it by hand does not mute the offer for a week');
+  ok(!w4.store['vd-install-dismissed'], 'closing it by hand is session-only too');
 }
 
 section('Styles travel with the script');
@@ -403,7 +410,7 @@ section('Once per visit — "remind me next visit" means the next visit');
   p1.fire('scroll'); p1.arm();
   ok(!!p1.sheet(), 'page 1: the sheet appears');
   p1.click('[data-vd-later]');
-  ok(!p1.store['vd-install-dismissed'], 'page 1: not muted for a week (instruction mode)');
+  ok(!p1.store['vd-install-dismissed'], 'page 1: a soft dismissal never mutes across visits');
 
   const p2 = makeWorld({ ua: IOS, path_: '/bundles/mtn/10gb.html', session });
   p2.fire('scroll'); p2.arm();
@@ -423,7 +430,7 @@ section('A declined native prompt is a real "no"');
   w.click('[data-vd-go]');
   await tick();
   ok(w.sheet().removed === true, 'turning down the browser dialog closes our sheet');
-  ok(!!w.store['vd-install-dismissed'], 'and mutes the offer for 7 days — it does not chase them with manual steps');
+  ok(!!w.store['vd-install-dismissed'], 'and cools off for a day — it does not chase them with manual steps');
 }
 
 console.log('\n' + '─'.repeat(62));

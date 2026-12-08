@@ -46,10 +46,15 @@
   /* ------------------------------------------------------------------ */
   /* install sheet                                                      */
   /* ------------------------------------------------------------------ */
-  const DISMISS_KEY = 'vd-install-dismissed';   // timestamp; suppresses for a week
+  const DISMISS_KEY = 'vd-install-dismissed';   // timestamp of a firm answer (cool-off below)
   const VIEWS_KEY = 'vd-install-views';         // page views this session
   const SHOWN_KEY = 'vd-install-shown';         // already offered this session
-  const REASK_MS = 7 * 24 * 3600 * 1000;
+  /* Cadence: the sheet may ask once per visit, every visit. A soft "not now"
+     (×, backdrop, Escape, "Not now", "Remind me next visit") rests only for the
+     current visit, so it is back on the next one. Only a firm answer — "Got it"
+     after reading the steps, or turning down the browser's own install dialog —
+     buys a short cool-off, and one day is plenty. */
+  const REASK_MS = 24 * 3600 * 1000;
   const ARM_MS = 12000;                         // never interrupt the first 12s
   const ICON = '/assets/img/valmont-data-favicon.png?v=2';
 
@@ -330,12 +335,12 @@ html.is-welcoming .vd-inst { display: none; }
         return;
       }
       // They saw the browser's own install dialog and turned it down. Chasing
-      // that with our manual steps would be nagging, so treat it as "not now"
-      // and stay quiet for a week.
+      // that with our manual steps would be nagging, so treat it as a firm
+      // answer: one day of quiet, then it may ask again.
       dismiss(true);
       return;
     }
-    dismiss(true); // instruction modes: nothing to run, stop asking for a week
+    dismiss(true); // instruction modes: "Got it" = firm answer, one day of quiet
   }
 
   function openSheet(force) {
@@ -361,7 +366,10 @@ html.is-welcoming .vd-inst { display: none; }
   function wireSheet(mode) {
     sheet.querySelector('[data-vd-go]').addEventListener('click', () => primaryAction(mode));
     sheet.querySelectorAll('[data-vd-close]').forEach((n) => n.addEventListener('click', () => dismiss(false)));
-    sheet.querySelector('[data-vd-later]').addEventListener('click', () => dismiss(mode === 'prompt'));
+    // "Not now" / "Remind me next visit" means exactly that: the next visit.
+    // Session-only — no cross-visit mute, so the offer returns for real
+    // customers on their next visit instead of disappearing for days.
+    sheet.querySelector('[data-vd-later]').addEventListener('click', () => dismiss(false));
     // Re-rendering an open sheet calls this again — do not stack listeners.
     document.removeEventListener('keydown', onKeydown);
     document.addEventListener('keydown', onKeydown);
@@ -377,7 +385,7 @@ html.is-welcoming .vd-inst { display: none; }
     if (!document.body) return false;
     if (document.documentElement.classList.contains('is-welcoming')) return false; // brand splash
     if (SKIP_PAGES.some((re) => re.test(location.pathname))) return false;
-    if (Date.now() - dismissedAt < REASK_MS) return false;  // they said not now
+    if (Date.now() - dismissedAt < REASK_MS) return false;  // 1-day cool-off after a firm answer
     // Second page view, or real engagement on this one — not a drive-by.
     return views >= 2 || engaged;
   }
