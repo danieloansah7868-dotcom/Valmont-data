@@ -8,7 +8,7 @@ process.env.VALMONTPAY_MODE = 'live';
 const crypto = require('crypto');
 const vp = require('../lib/valmontpay');
 let calls = 0;
-vp.createCheckout = async ({ reference, amount }) => { calls++; const expected = reference.endsWith('d'.repeat(32)) ? 1750 : reference.endsWith('e'.repeat(32)) ? 3250 : 2500; assert.equal(amount, expected); return { checkout_url: 'https://example.com/pay/' + reference }; };
+vp.createCheckout = async ({ reference, amount }) => { calls++; const expected = reference.endsWith('d'.repeat(32)) ? 1400 : reference.endsWith('e'.repeat(32)) ? 2600 : /WD-\d{6}-\d{4}$/.test(reference) ? 1400 : 2000; assert.equal(amount, expected); return { checkout_url: 'https://example.com/pay/' + reference }; };
 const deposits = require('../lib/website-deposits');
 const webhook = require('../api/valmontpay/webhook');
 const adminRouter = require('../api/admin');
@@ -25,17 +25,20 @@ async function hook(reference, amount, signatureGood = true) {
 (async () => {
   const ref = 'WD-' + 'a'.repeat(32);
   const body = { reference:ref, package:'Popular', name:'Kofi', phone:'0241234567', business:'Example', colours:'navy', networks:['MTN'], amount:1 };
-  let r = await api('POST', body); assert.equal(r.statusCode, 201); assert.equal(r.body.request.amount, 2500); assert.equal(calls, 1);
+  let r = await api('POST', body); assert.equal(r.statusCode, 201); assert.equal(r.body.request.amount, 2000); assert.equal(calls, 1);
   r = await api('POST', body); assert.equal(r.statusCode, 200); assert.equal(calls, 1);
-  r = await hook(ref, 2500, false); assert.equal(r.statusCode, 401); assert.equal((await deposits.find(ref)).status, 'awaiting_payment');
-  r = await hook(ref, 2500); assert.equal(r.body.outcome, 'paid'); assert.equal((await deposits.find(ref)).status, 'paid');
-  r = await hook(ref, 2500); assert.equal(r.body.duplicate, true);
+  r = await hook(ref, 2000, false); assert.equal(r.statusCode, 401); assert.equal((await deposits.find(ref)).status, 'awaiting_payment');
+  r = await hook(ref, 2000); assert.equal(r.body.outcome, 'paid'); assert.equal((await deposits.find(ref)).status, 'paid');
+  r = await hook(ref, 2000); assert.equal(r.body.duplicate, true);
   const ref2 = 'WD-' + 'b'.repeat(32); await api('POST', {...body, reference:ref2});
   r = await hook(ref2, 1); assert.equal(r.body.outcome, 'payment_review'); assert.equal((await deposits.find(ref2)).status, 'payment_review');
   r = await api('GET', null, '/api/website-deposits?reference=' + ref2); assert.equal(r.body.request.status, 'payment_review'); assert.equal(r.body.request.phone, undefined);
   r = await api('POST', {...body, reference:'WD-' + 'c'.repeat(32), package:'Invalid'}); assert.equal(r.statusCode, 400);
-  r = await api('POST', {...body, reference:'WD-' + 'd'.repeat(32), package:'Starter', amount:1}); assert.equal(r.body.request.amount, 1750);
-  r = await api('POST', {...body, reference:'WD-' + 'e'.repeat(32), package:'Auto-Sell', amount:1}); assert.equal(r.body.request.amount, 3250);
+  r = await api('POST', {...body, reference:'WD-' + 'd'.repeat(32), package:'Starter', amount:1}); assert.equal(r.body.request.amount, 1400);
+  r = await api('POST', {...body, reference:'WD-' + 'e'.repeat(32), package:'Auto-Sell', amount:1}); assert.equal(r.body.request.amount, 2600);
+  // New short references are accepted end to end (40% of Starter = 1400).
+  r = await api('POST', {...body, reference:'WD-261208-4821', package:'Starter', amount:1}); assert.equal(r.statusCode, 201); assert.equal(r.body.request.amount, 1400);
+  r = await api('GET', null, '/api/website-deposits?reference=WD-261208-4821'); assert.equal(r.statusCode, 200); assert.equal(r.body.request.amount, 1400);
 
   /* ---- Admin → Website Requests: card feed + operator reconciliation ----
      The admin endpoints may only ever repeat the webhook's rule (exact amount
@@ -50,16 +53,16 @@ async function hook(reference, amount, signatureGood = true) {
   // no token → rejected before anything is read
   const anon = response(); await adminRouter({ method:'POST', url:buildUrl, rawBody: JSON.stringify({reference:ref3, build_status:'started'}), headers:{} }, anon); assert.equal(anon.statusCode, 401);
   // no attestation → refused, row untouched
-  r = await adminApi(confirmUrl, { reference:ref3, gateway_reference:'VP-TEST-9', received_amount:2500 }); assert.equal(r.statusCode, 400);
+  r = await adminApi(confirmUrl, { reference:ref3, gateway_reference:'VP-TEST-9', received_amount:2000 }); assert.equal(r.statusCode, 400);
   assert.equal((await deposits.find(ref3)).status, 'awaiting_payment');
   // amount mismatch → refused, still not paid
   r = await adminApi(confirmUrl, { reference:ref3, gateway_reference:'VP-TEST-9', received_amount:1000, verified_in_valmontpay:true }); assert.equal(r.statusCode, 409);
   assert.equal((await deposits.find(ref3)).provider_reference, null); assert.equal((await deposits.find(ref3)).status, 'awaiting_payment');
   // exact amount + gateway reference → paid, with the reference stored for audit
-  r = await adminApi(confirmUrl, { reference:ref3, gateway_reference:'VP-TEST-9', received_amount:2500, verified_in_valmontpay:true }); assert.equal(r.statusCode, 200);
-  let row = await deposits.find(ref3); assert.equal(row.status, 'paid'); assert.equal(row.provider_reference, 'VP-TEST-9'); assert.equal(Number(row.received_amount), 2500); assert.ok(row.paid_at);
+  r = await adminApi(confirmUrl, { reference:ref3, gateway_reference:'VP-TEST-9', received_amount:2000, verified_in_valmontpay:true }); assert.equal(r.statusCode, 200);
+  let row = await deposits.find(ref3); assert.equal(row.status, 'paid'); assert.equal(row.provider_reference, 'VP-TEST-9'); assert.equal(Number(row.received_amount), 2000); assert.ok(row.paid_at);
   // idempotent — a second confirmation cannot rewrite the first
-  r = await adminApi(confirmUrl, { reference:ref3, gateway_reference:'VP-TEST-10', received_amount:2500, verified_in_valmontpay:true }); assert.equal(r.statusCode, 409);
+  r = await adminApi(confirmUrl, { reference:ref3, gateway_reference:'VP-TEST-10', received_amount:2000, verified_in_valmontpay:true }); assert.equal(r.statusCode, 409);
   assert.equal((await deposits.find(ref3)).provider_reference, 'VP-TEST-9');
   // build workflow: an unconfirmed payment cannot be started…
   r = await adminApi(buildUrl, { reference:ref2, build_status:'started' }); assert.equal(r.statusCode, 409);
@@ -68,7 +71,7 @@ async function hook(reference, amount, signatureGood = true) {
   r = await adminApi(buildUrl, { reference:ref3, build_status:'started' }); assert.equal(r.statusCode, 200); assert.equal(r.body.build_status, 'started');
   row = await deposits.find(ref3); assert.equal(row.build_status, 'started'); assert.ok(row.build_status_at); assert.equal(row.build_status_by, 'tester');
   r = await adminApi(buildUrl, { reference:ref3, build_status:'completed' }); assert.equal(r.statusCode, 200);
-  row = await deposits.find(ref3); assert.equal(row.build_status, 'completed'); assert.equal(row.status, 'paid'); assert.equal(Number(row.received_amount), 2500);
+  row = await deposits.find(ref3); assert.equal(row.build_status, 'completed'); assert.equal(row.status, 'paid'); assert.equal(Number(row.received_amount), 2000);
   // unknown states are rejected, and a bogus reference never reaches the db
   r = await adminApi(buildUrl, { reference:ref3, build_status:'shipped' }); assert.equal(r.statusCode, 400);
   r = await adminApi(buildUrl, { reference:'WD-nope', build_status:'started' }); assert.equal(r.statusCode, 400);

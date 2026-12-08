@@ -47,7 +47,7 @@ assert.ok(requestCard, 'admin.js did not expose requestCard');
 
 const base = {
   reference: 'WD-40fcec26d5815c098b3a4bfe30ae24d8',
-  package: 'Auto-Sell', amount: 3250,
+  package: 'Auto-Sell', amount: 2600,
   customer_name: 'Zackariah Mensah', phone: '0241234567',
   business: 'ZACK DATAPLUG', domain: 'zackdataplug.com',
   colours: 'Navy, White, Blue', networks: ['MTN', 'Telecel'],
@@ -57,7 +57,7 @@ const base = {
   provider_reference: null, received_amount: null,
   created_at: '2026-12-07T19:16:00.000Z', paid_at: null,
 };
-const paid = { ...base, status: 'paid', provider_reference: 'VP-261207-8F3A12', received_amount: 3250, paid_at: '2026-12-07T19:22:00.000Z', build_status: 'started', build_status_at: '2026-12-07T20:02:00.000Z', build_status_by: 'administrator' };
+const paid = { ...base, status: 'paid', provider_reference: 'VP-261207-8F3A12', received_amount: 2600, paid_at: '2026-12-07T19:22:00.000Z', build_status: 'started', build_status_at: '2026-12-07T20:02:00.000Z', build_status_by: 'administrator' };
 const mismatch = { ...base, status: 'payment_review', provider_reference: 'VP-261205-44C0D9', received_amount: 1000 };
 
 /* ---- payment truth ---- */
@@ -77,9 +77,10 @@ let card = requestCard(paid);
 assert(card.includes('ZACK DATAPLUG') && card.includes('Auto-Sell'), 'header must show business — package');
 assert(card.includes('wr-badge paid') && card.includes('PAID — CONFIRMED'));
 assert(card.includes('Only signed, amount-matched payments are marked paid.'), 'helper text must be on the card');
-assert(card.includes(money(3250)) && money(3250) === 'GH₵ 3,250.00', 'amount must be thousands-separated cedis: ' + money(3250));
+assert(card.includes(money(2600)) && money(2600) === 'GH₵ 2,600.00', 'amount must be thousands-separated cedis: ' + money(2600));
+assert(card.includes('40% kickoff due now (40-40-20)'), 'amount note must name the 40-40-20 plan');
 assert(card.includes('07 Dec 2026, 7:16pm'), 'date must render as 07 Dec 2026, 7:16pm (Accra time): ' + whenText(paid.created_at));
-assert(card.includes('<code>WD-40fcec26d5815c098b3a4bfe30ae24d8</code>'), 'reference must be monospace');
+assert(card.includes('<code title="WD-40fcec26d5815c098b3a4bfe30ae24d8">WD-40fcec26…24d8</code>'), 'legacy 32-hex reference must render compact, full value on title');
 assert(card.includes('data-wr-copy="WD-40fcec26d5815c098b3a4bfe30ae24d8"'), 'reference must be copyable');
 assert(card.includes('href="tel:+233241234567"'), 'phone must be clickable to call');
 assert(card.includes('https://wa.me/233241234567'), 'phone must be clickable to WhatsApp');
@@ -114,7 +115,7 @@ assert(card.includes('wr-badge unpaid') && card.includes('PAYMENT NOT CONFIRMED 
 assert(card.includes('is-unpaid'), 'the card itself carries the warning state');
 card = requestCard(mismatch);
 assert(card.includes('wr-badge review') && card.includes('AMOUNT MISMATCH'));
-assert(card.includes('GH₵ 1,000.00') && card.includes('expected GH₵ 3,250.00'), 'a mismatch must show both amounts');
+assert(card.includes('GH₵ 1,000.00') && card.includes('expected GH₵ 2,600.00'), 'a mismatch must show both amounts');
 
 /* ---- actions ---- */
 card = requestCard(paid);
