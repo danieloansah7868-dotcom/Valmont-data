@@ -5,8 +5,12 @@ const valmontpay = require('./valmontpay');
 const { siteOrigin, isDeployment } = require('./runtime');
 const phones = require('./phones');
 
-const PACKAGES = Object.freeze({ Starter: 1750, Popular: 2500, 'Auto-Sell': 3250 });
-const REF = /^WD-[a-f0-9]{32}$/;
+/* 40-40-20 plan: 40% kickoff with the checkout, 40% at first-draft approval,
+   20% on delivery. `PACKAGES` holds what is due NOW — the checkout amount. */
+const FULL = Object.freeze({ Starter: 3500, Popular: 5000, 'Auto-Sell': 6500 });
+const PLAN = Object.freeze({ now: 0.4, mid: 0.4, final: 0.2 });
+const PACKAGES = Object.freeze(Object.fromEntries(Object.entries(FULL).map(([k, v]) => [k, Math.round(v * PLAN.now)])));
+const REF = /^WD-(?:[a-f0-9]{32}|\d{6}-\d{4})$/;   // legacy 32-hex refs + new short ones
 const NETWORKS = ['MTN', 'Telecel', 'AirtelTigo'];
 const text = (v, max) => typeof v === 'string' ? v.trim().slice(0, max) : '';
 async function find(reference) {
@@ -51,7 +55,7 @@ async function api(req, res) {
   }
   try {
     const checkout = await valmontpay.createCheckout({ reference: row.reference, amount: row.amount, phone: row.phone,
-      description: `Website ${row.package} deposit`, returnUrl: `${origin}/website-payment.html?reference=${row.reference}` });
+      description: `Website ${row.package} — 40% kickoff (40-40-20)`, returnUrl: `${origin}/website-payment.html?reference=${row.reference}` });
     if (!checkout.checkout_url || checkout.dev) throw new Error('No live checkout URL');
     const updated = await db.update('website_requests', { checkout_url: checkout.checkout_url, status: 'awaiting_payment' }, { reference: `eq.${row.reference}`, status: 'eq.initializing' });
     const current = updated[0] || await find(row.reference);
@@ -74,4 +78,4 @@ async function handleWebhook(reference, providerReference, amount) {
   const claimed = await db.update('website_requests', updates, { id: `eq.${row.id}`, provider_reference: 'is.null' });
   return claimed.length ? { outcome: updates.status } : { duplicate: true };
 }
-module.exports = { api, find, handleWebhook, PACKAGES, REF };
+module.exports = { api, find, handleWebhook, PACKAGES, FULL, PLAN, REF };

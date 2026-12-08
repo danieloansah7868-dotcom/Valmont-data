@@ -153,6 +153,9 @@
 
   const BUILD_STEPS = { not_started: "Not started", started: "Work started", completed: "Completed" };
   const money = (n) => "GH₵ " + Number(n || 0).toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  /* Legacy references (WD-<32 hex>) are too long to scan on a card: show a
+     compact form; the Copy button and title keep the full string. */
+  const shortRef = (s) => /^WD-[a-f0-9]{32}$/.test(String(s || "")) ? String(s).slice(0, 11) + "…" + String(s).slice(-4) : String(s || "");
   const digits = (value) => String(value == null ? "" : value).replace(/\D/g, "");
   const pesewas = (n) => Math.round(Number(n) * 100);
 
@@ -280,7 +283,7 @@
           <div class="wr-cell">
             <span class="wr-label">Amount</span>
             <span class="wr-amount">${money(r.amount)}</span>
-            <span class="wr-amount-note">${escapeHtml(r.package || "")} deposit · balance due on delivery</span>
+            <span class="wr-amount-note">${escapeHtml(r.package || "")} · 40% kickoff due now (40-40-20)</span>
           </div>
           <div class="wr-cell">
             <span class="wr-label">Date</span>
@@ -289,7 +292,7 @@
           <div class="wr-cell">
             <span class="wr-label">Reference</span>
             <span class="wr-ref">
-              <code>${escapeHtml(r.reference || "—")}</code>
+              <code title="${escapeHtml(r.reference || "")}">${escapeHtml(shortRef(r.reference) || "—")}</code>
               <button class="wr-copy" type="button" data-wr-copy="${escapeHtml(r.reference || "")}">Copy</button>
             </span>
           </div>
@@ -491,7 +494,7 @@
     const next = button.dataset.wrNext;
     if (!reference || !next) return;
     const word = next === "completed" ? "completed" : "started";
-    if (!window.confirm(`Mark ${reference} as ${word}?`)) return;
+    if (!window.confirm(`Mark ${shortRef(reference)} as ${word}?`)) return;
     button.disabled = true;
     try {
       await api("/api/admin/website-requests/build-status", {

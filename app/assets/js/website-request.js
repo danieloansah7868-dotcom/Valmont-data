@@ -18,6 +18,24 @@
     pending.hidden = false;
   }
   showReference();
+  /* 40-40-20: show exactly what is due now, per package, before Continue. */
+  const FULL = { Starter: 3500, Popular: 5000, 'Auto-Sell': 6500 };
+  const cedis = (n) => 'GH₵' + Number(n).toLocaleString('en-US');
+  const planFor = (pkg) => FULL[pkg] ? { full: FULL[pkg], now: FULL[pkg] * 0.4, mid: FULL[pkg] * 0.4, final: FULL[pkg] * 0.2 } : null;
+  function refreshPlan() {
+    const checked = form.querySelector('[name="package"]:checked');
+    const plan = planFor(checked ? checked.value : '');
+    const line = document.getElementById('dueNowLine');
+    if (line) line.innerHTML = plan
+      ? 'Due now (40%): <b>' + cedis(plan.now) + '</b> of ' + cedis(plan.full) + ' — then ' + cedis(plan.mid) + ' (40%) at first-draft approval and ' + cedis(plan.final) + ' (20%) on delivery.'
+      : 'Select a package to see exactly what is due now.';
+    const put = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    put('consentNow', plan ? cedis(plan.now) : '—');
+    put('consentMid', plan ? cedis(plan.mid) : '—');
+    put('consentFinal', plan ? cedis(plan.final) : '—');
+  }
+  form.addEventListener('change', (e) => { if (e.target && e.target.name === 'package') refreshPlan(); });
+  refreshPlan();
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     const data = new FormData(form);
@@ -32,8 +50,11 @@
       error.textContent = 'You already have a request in progress. Check its status before paying again.';
       error.hidden = false; showReference(); return;
     }
-    const bytes = new Uint8Array(16); crypto.getRandomValues(bytes);
-    reference = 'WD-' + Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    // Short, sayable reference: WD-261208-4821 (date + four random digits).
+    const stamp = new Date();
+    const yymmdd = String(stamp.getFullYear()).slice(2) + String(stamp.getMonth() + 1).padStart(2, '0') + String(stamp.getDate()).padStart(2, '0');
+    const rand = new Uint8Array(2); crypto.getRandomValues(rand);
+    reference = 'WD-' + yymmdd + '-' + (1000 + (((rand[0] << 8) | rand[1]) % 9000));
     sessionStorage.setItem(storageKey, reference);
     button.disabled = true;
     const payload = { reference, networks };
@@ -42,6 +63,9 @@
     const message = [
       'Hello Valmont Data, I would like to request a data website.', '',
       'Package: ' + value('package'),
+      'Payment plan: 40-40-20 — ' + (planFor(value('package'))
+        ? cedis(planFor(value('package')).now) + ' due now, ' + cedis(planFor(value('package')).mid) + ' at first draft, ' + cedis(planFor(value('package')).final) + ' on delivery'
+        : '40% due now, 40% at first draft, 20% on delivery'),
       'Name: ' + value('name'),
       'Contact number: ' + value('phone'),
       'Business or website name: ' + value('business'),
@@ -51,7 +75,7 @@
       'Website features: ' + (value('features') || 'Not specified'),
       'Additional details: ' + (value('notes') || 'Not specified'),
       'Request reference: ' + reference, '',
-      'My deposit is handled separately through Valmont-Pay. Please check its status using the reference.',
+      'My 40% kickoff payment is handled separately through Valmont-Pay. Please check its status using the reference.',
       'I will attach my logo here if I have one.'
     ].join('\n');
     whatsappLink.href = 'https://wa.me/233542451578?text=' + encodeURIComponent(message);

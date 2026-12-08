@@ -7,7 +7,7 @@
   document.getElementById('contactWhatsapp').href = 'https://wa.me/233542451578?text=' + encodeURIComponent('Hello, I need help with my website request. Reference: ' + ref);
   async function check() {
     resume.hidden = true;
-    if (!/^WD-[a-f0-9]{32}$/.test(ref)) { title.textContent = 'Invalid reference'; msg.textContent = 'Please check your reference or contact us.'; return; }
+    if (!/^WD-(?:[a-f0-9]{32}|\d{6}-\d{4})$/.test(ref)) { title.textContent = 'Invalid reference'; msg.textContent = 'Please check your reference or contact us.'; return; }
     try {
       const response = await fetch('/api/website-deposits?reference=' + encodeURIComponent(ref), { cache: 'no-store' });
       const data = await response.json();

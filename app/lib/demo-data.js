@@ -476,7 +476,7 @@ const DEMO_WEBSITE_REQUESTS = [
   {
     reference: "WD-40fcec26d5815c098b3a4bfe30ae24d8",
     package: "Auto-Sell",
-    amount: 3250,
+    amount: 2600,
     customer_name: "Zackariah Mensah",
     phone: "0241234567",
     business: "ZACK DATAPLUG",
@@ -499,7 +499,7 @@ const DEMO_WEBSITE_REQUESTS = [
   {
     reference: "WD-a1b2c3d4e5f60718293a4b5c6d7e8f90",
     package: "Popular",
-    amount: 2500,
+    amount: 2000,
     customer_name: "Akosua Boateng",
     phone: "0207654321",
     business: "AKOSUA BEAUTY HUB",
@@ -518,7 +518,7 @@ const DEMO_WEBSITE_REQUESTS = [
   {
     reference: "WD-0f1e2d3c4b5a69788796a5b4c3d2e1f0",
     package: "Starter",
-    amount: 1750,
+    amount: 1400,
     customer_name: "Daniel Mensah",
     phone: "0551234567",
     business: "MENSAH DATA EXPRESS",
