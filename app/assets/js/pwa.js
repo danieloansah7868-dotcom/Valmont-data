@@ -479,8 +479,12 @@ html.is-welcoming .vd-inst { display: none; }
     navigator.serviceWorker
       .register('/sw.js', { updateViaCache: 'none' })
       .then((reg) => {
-        // A worker was already waiting (e.g. from a previous session) → offer refresh.
-        if (reg.waiting) offerRefresh();
+        // A worker was already waiting (e.g. from a previous session): activate
+        // it straight away instead of leaving the phone on a stale shell that
+        // keeps serving yesterday's code. The controllerchange handler below
+        // reloads once so the new shell takes over. Updates that arrive WHILE
+        // browsing still use the gentle "new version ready" bar.
+        if (reg.waiting) reg.waiting.postMessage({ type: 'SKIP_WAITING' });
 
         reg.addEventListener('updatefound', () => {
           const w = reg.installing;

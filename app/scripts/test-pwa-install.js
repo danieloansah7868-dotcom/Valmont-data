@@ -44,7 +44,7 @@ const section = (t) => console.log('\n── ' + t + ' ' + '─'.repeat(Math.max
 /* -------------------------------------------------------------------------- */
 /* Stub DOM — just enough of a browser for pwa.js, and fully deterministic.   */
 /* -------------------------------------------------------------------------- */
-function makeWorld({ ua = IOS, path_ = '/index.html', standalone = false, stylesheets = ['/assets/css/style.css'], online = true, store = {}, session = {} } = {}) {
+function makeWorld({ ua = IOS, path_ = '/index.html', standalone = false, stylesheets = ['/assets/css/style.css'], online = true, store = {}, session = {}, swWaiting = false } = {}) {
   const timers = [];
   const winListeners = {};
   const docListeners = {};
@@ -144,6 +144,9 @@ function makeWorld({ ua = IOS, path_ = '/index.html', standalone = false, styles
 
   let promptCalls = 0;
   let choice = { outcome: 'accepted' };
+  /* A worker parked in reg.waiting: the app must tell it to skip waiting, so
+     the test can prove returning phones never stay on a stale shell. */
+  const waitingWorker = { msgs: [], postMessage(m) { this.msgs.push(m); } };
   /* What a real beforeinstallprompt event looks like to pwa.js: preventDefault()
      plus prompt()/userChoice. The handler stores the event itself, so the stub
      must be the event. */
@@ -154,7 +157,7 @@ function makeWorld({ ua = IOS, path_ = '/index.html', standalone = false, styles
     maxTouchPoints: /iPhone|iPad|Android/.test(ua) ? 5 : 0,
     standalone: standalone === 'ios' ? true : false,
     serviceWorker: {
-      register: () => Promise.resolve({ waiting: null, installing: null, addEventListener() {} }),
+      register: () => Promise.resolve({ waiting: swWaiting ? waitingWorker : null, installing: null, addEventListener() {} }),
       addEventListener() {}, getRegistration: () => Promise.resolve({}),
     },
   };
@@ -200,6 +203,7 @@ function makeWorld({ ua = IOS, path_ = '/index.html', standalone = false, styles
     deferred,
     setChoice: (outcome) => { choice = { outcome }; deferred.userChoice = Promise.resolve(choice); },
     styles: () => created.filter((e) => e.attrs.id === 'vd-pwa-style').map((e) => e._html || e.textContent).join(''),
+    swWaiting: waitingWorker,
   };
 }
 
@@ -441,6 +445,18 @@ section('The footer keeps a permanent way back in');
   ok(installed.footerCol.children.length === 0, 'an already-installed app gets no footer button');
 
   ok(/\.vd-footer-install/.test(w.styles()), 'the footer button ships its own styling');
+}
+
+section('A returning phone never stays on a stale shell');
+{
+  const w = makeWorld({ ua: IOS, swWaiting: true });
+  await tick();   // register() resolves on a microtask
+  ok(w.swWaiting.msgs.some((m) => m.type === 'SKIP_WAITING'),
+    'a waiting worker is activated straight away — no "Update" tap, no stale code');
+
+  const calm = makeWorld({ ua: IOS });
+  await tick();
+  ok(calm.swWaiting.msgs.length === 0, 'with nothing waiting, nothing is forced');
 }
 
 section('A declined native prompt is a real "no"');
