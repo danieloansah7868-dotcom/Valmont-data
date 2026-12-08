@@ -4,7 +4,7 @@ const { json, readRawBody } = require('./http');
 const valmontpay = require('./valmontpay');
 const { siteOrigin, isDeployment } = require('./runtime');
 const phones = require('./phones');
-const { WEBSITE_REF, normalizeReference } = require('./ids');
+const { WEBSITE_REF, WEBSITE_REF_STRONG, normalizeReference } = require('./ids');
 const { rateLimit, deny, LOOKUP_LIMIT, WRITE_LIMIT } = require('./rate-limit');
 
 /* 40-40-20 plan: 40% kickoff with the checkout, 40% at first-draft approval,
@@ -58,6 +58,15 @@ async function api(req, res) {
   // The reference is an idempotency key. Never create another checkout for it.
   const existing = await find(reference);
   if (existing) return json(res, 200, { request: publicStatus(existing), checkout_url: resumableCheckout(existing) });
+  /* MINTING a new request needs a reference that is actually unguessable. The
+     bare WD-YYMMDD-NNNN form still resolves above, for the rows PR #30 issued
+     in it — but accepting it here would let anyone POST a weak reference and
+     create a row whose checkout_url is then enumerable at 9,000 candidates a
+     day, reopening through the front door what the hex suffix closed.
+     Back-compatibility is for looking up, never for minting. */
+  if (!WEBSITE_REF_STRONG.test(reference)) {
+    return json(res, 400, { error: 'Please reload the page and submit again — your reference is out of date.' });
+  }
   if (!Object.hasOwn(PACKAGES, body.package)) return json(res, 400, { error: 'Select a valid package' });
   /* The browser will not submit without this ticked, but the browser is not the
      only client. api/autoreload.js enforces its own consent server-side for the

@@ -36,9 +36,26 @@ async function hook(reference, amount, signatureGood = true) {
   r = await api('POST', {...body, reference:'WD-' + 'c'.repeat(32), package:'Invalid'}); assert.equal(r.statusCode, 400);
   r = await api('POST', {...body, reference:'WD-' + 'd'.repeat(32), package:'Starter', amount:1}); assert.equal(r.body.request.amount, 1400);
   r = await api('POST', {...body, reference:'WD-' + 'e'.repeat(32), package:'Auto-Sell', amount:1}); assert.equal(r.body.request.amount, 2600);
-  // New short references are accepted end to end (40% of Starter = 1400).
-  r = await api('POST', {...body, reference:'WD-261208-4821', package:'Starter', amount:1}); assert.equal(r.statusCode, 201); assert.equal(r.body.request.amount, 1400);
-  r = await api('GET', null, '/api/website-deposits?reference=WD-261208-4821'); assert.equal(r.statusCode, 200); assert.equal(r.body.request.amount, 1400);
+  // New suffixed references are accepted end to end (40% of Starter = 1400).
+  r = await api('POST', {...body, reference:'WD-261208-4821-a3f9', package:'Starter', amount:1}); assert.equal(r.statusCode, 201); assert.equal(r.body.request.amount, 1400);
+  r = await api('GET', null, '/api/website-deposits?reference=WD-261208-4821-a3f9'); assert.equal(r.statusCode, 200); assert.equal(r.body.request.amount, 1400);
+
+  /* ---- back-compatibility is for LOOKUP, never for MINTING ----
+     PR #30 issued bare WD-YYMMDD-NNNN references for one day and those rows
+     must keep resolving. But the create path has to refuse that shape, or
+     anyone can POST a weak reference and mint a row whose checkout_url is then
+     enumerable at 9,000 candidates a day — reopening through the front door
+     exactly what the hex suffix closed. */
+  const callsBeforeWeak = calls;
+  r = await api('POST', { ...body, reference: 'WD-261208-4999', package: 'Starter' });
+  assert.equal(r.statusCode, 400, 'a bare 4-digit reference cannot mint a new request');
+  assert.match(r.body.error, /out of date/, 'and the customer is told to reload rather than left staring at a dead form');
+  assert.equal(await deposits.find('WD-261208-4999'), null, 'the weak reference is never written to the table');
+  assert.equal(calls, callsBeforeWeak, 'and never reaches the gateway');
+  r = await api('GET', null, '/api/website-deposits?reference=WD-261208-4999');
+  assert.equal(r.statusCode, 404, 'a bare reference is still a valid LOOKUP shape (404 = no such row, not 400 = rejected)');
+  r = await api('POST', { ...body, reference: 'WD-261208-4999-ZZZZ', package: 'Starter' });
+  assert.equal(r.statusCode, 400, 'a non-hex suffix is not a strong reference either');
 
   /* ---- consent has to be on record with the request, not only ticked in a browser ----
      api/autoreload.js already refuses an opt-in without body.consent === true; the
@@ -66,10 +83,10 @@ async function hook(reference, amount, signatureGood = true) {
   assert.equal(r.body.checkout_url, null, 'this reference is paid — POST must not return a checkout_url');
   r = await api('GET', null, '/api/website-deposits?reference=' + ref);
   assert.equal(r.body.checkout_url, null, 'GET agrees: a paid request has nothing to resume');
-  r = await api('POST', { ...body, reference: 'WD-261208-4821', package: 'Starter' });
+  r = await api('POST', { ...body, reference: 'WD-261208-4821-a3f9', package: 'Starter' });
   assert.equal(r.statusCode, 200);
   assert.ok(r.body.checkout_url, 'a request still awaiting payment DOES get its link back so the customer can resume');
-  assert.equal(r.body.checkout_url, 'https://example.com/pay/WD-261208-4821');
+  assert.equal(r.body.checkout_url, 'https://example.com/pay/WD-261208-4821-a3f9');
 
   /* ---- Admin → Website Requests: card feed + operator reconciliation ----
      The admin endpoints may only ever repeat the webhook's rule (exact amount
