@@ -465,35 +465,40 @@ function summarize(data) {
    none of them is green, because a demo row must never look like confirmed
    money. The green "PAID — CONFIRMED" badge is exercised by the test suite
    (scripts/test-admin-website-cards.js) against a synthetic row instead:
-     • ZACK DATAPLUG       → NOT CONFIRMED (checkout_unknown: no signed gateway
-                             reference, no received amount) → red "DO NOT START
-                             WORK". Mirrors a real deposit whose checkout never
-                             reconciled — it must never show green.
+     • NORTH RIDGE DATA HUB → NOT CONFIRMED (checkout_unknown: createCheckout()
+                             threw, so no session, no signed gateway reference
+                             and no received amount) → red "DO NOT START WORK".
+                             It must never show green.
      • AKOSUA BEAUTY HUB   → awaiting payment → red.
-     • MENSAH DATA EXPRESS → amount mismatch (received GH₵1,000 of GH₵1,750) →
-                             orange. */
+     • MENSAH DATA EXPRESS → amount mismatch (received GH₵1,000 of GH₵1,400) →
+                             orange.
+   Every name, phone, business, domain, reference and timestamp below is
+   invented. This repository is public, so a real website_requests row must
+   never be copied in here: the fixture reproduces the STATE a failed checkout
+   leaves behind without carrying any real lead's identifying details. */
 const DEMO_WEBSITE_REQUESTS = [
   {
-    reference: "WD-40fcec26d5815c098b3a4bfe30ae24d8",
+    reference: "WD-5f2b9c41d7e843a6b0c1d2e3f4a5b6c7",
     package: "Auto-Sell",
     amount: 2600,
-    customer_name: "Zackariah Mensah",
+    customer_name: "Kwame Asante",
     phone: "0241234567",
-    business: "ZACK DATAPLUG",
-    domain: "zackdataplug.com",
+    business: "NORTH RIDGE DATA HUB",
+    domain: "northridgedata.com",
     colours: "Navy, White, Blue",
     networks: ["MTN", "Telecel"],
     features: "Customer account, Reseller account, Order tracking, MoMo checkout on the site",
     notes: "Launching before Christmas. I already have a logo — I will send it on WhatsApp. Keep the homepage simple: price list first, then the bundles.",
-    /* checkout_unknown: the customer started checkout in Valmont-Pay but the
-       signed webhook never settled it — no gateway reference, no received
-       amount. This is the state in the real screenshot, so it must render the
-       red "PAYMENT NOT CONFIRMED — DO NOT START WORK" badge, never green. */
+    /* checkout_unknown: createCheckout() threw, so lib/website-deposits.js
+       wrote no checkout_url and flagged this reference for manual
+       reconciliation — no gateway reference, no received amount. It must
+       render the red "PAYMENT NOT CONFIRMED — DO NOT START WORK" badge,
+       never green. */
     status: "checkout_unknown",
-    checkout_url: "https://valmontpay.app/checkout/demo-zack",
+    checkout_url: null,
     provider_reference: null,
     received_amount: null,
-    created_at: "2026-12-07T19:16:00.000Z",
+    created_at: "2026-12-01T10:15:00.000Z",
     paid_at: null,
   },
   {

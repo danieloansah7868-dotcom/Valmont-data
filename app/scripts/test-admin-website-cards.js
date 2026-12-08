@@ -46,16 +46,16 @@ const { requestCard, paymentState, parseColours, parseItems, whenText, intlPhone
 assert.ok(requestCard, 'admin.js did not expose requestCard');
 
 const base = {
-  reference: 'WD-40fcec26d5815c098b3a4bfe30ae24d8',
+  reference: 'WD-5f2b9c41d7e843a6b0c1d2e3f4a5b6c7',
   package: 'Auto-Sell', amount: 2600,
-  customer_name: 'Zackariah Mensah', phone: '0241234567',
-  business: 'ZACK DATAPLUG', domain: 'zackdataplug.com',
+  customer_name: 'Kwame Asante', phone: '0241234567',
+  business: 'NORTH RIDGE DATA HUB', domain: 'northridgedata.com',
   colours: 'Navy, White, Blue', networks: ['MTN', 'Telecel'],
   features: 'Customer account, Reseller account, Order tracking',
   notes: 'Launching before Christmas.',
   status: 'awaiting_payment', checkout_url: 'https://valmontpay.app/checkout/x',
   provider_reference: null, received_amount: null,
-  created_at: '2026-12-07T19:16:00.000Z', paid_at: null,
+  created_at: '2026-12-01T10:15:00.000Z', paid_at: null,
 };
 const paid = { ...base, status: 'paid', provider_reference: 'VP-261207-8F3A12', received_amount: 2600, paid_at: '2026-12-07T19:22:00.000Z', build_status: 'started', build_status_at: '2026-12-07T20:02:00.000Z', build_status_by: 'administrator' };
 const mismatch = { ...base, status: 'payment_review', provider_reference: 'VP-261205-44C0D9', received_amount: 1000 };
@@ -74,24 +74,24 @@ assert.equal(paymentState({ ...base, status: 'paid', provider_reference: 'VP-X',
 
 /* ---- card: header, money, date, reference, contact ---- */
 let card = requestCard(paid);
-assert(card.includes('ZACK DATAPLUG') && card.includes('Auto-Sell'), 'header must show business — package');
+assert(card.includes('NORTH RIDGE DATA HUB') && card.includes('Auto-Sell'), 'header must show business — package');
 assert(card.includes('wr-badge paid') && card.includes('PAID — CONFIRMED'));
 assert(card.includes('Only signed, amount-matched payments are marked paid.'), 'helper text must be on the card');
 assert(card.includes(money(2600)) && money(2600) === 'GH₵ 2,600.00', 'amount must be thousands-separated cedis: ' + money(2600));
 assert(card.includes('40% kickoff due now (40-40-20)'), 'amount note must name the 40-40-20 plan');
-assert(card.includes('07 Dec 2026, 7:16pm'), 'date must render as 07 Dec 2026, 7:16pm (Accra time): ' + whenText(paid.created_at));
-assert(card.includes('<code title="WD-40fcec26d5815c098b3a4bfe30ae24d8">WD-40fcec26…24d8</code>'), 'legacy 32-hex reference must render compact, full value on title');
-assert(card.includes('data-wr-copy="WD-40fcec26d5815c098b3a4bfe30ae24d8"'), 'reference must be copyable');
+assert(card.includes('01 Dec 2026, 10:15am'), 'date must render as 01 Dec 2026, 10:15am (Accra time): ' + whenText(paid.created_at));
+assert(card.includes('<code title="WD-5f2b9c41d7e843a6b0c1d2e3f4a5b6c7">WD-5f2b9c41…b6c7</code>'), 'legacy 32-hex reference must render compact, full value on title');
+assert(card.includes('data-wr-copy="WD-5f2b9c41d7e843a6b0c1d2e3f4a5b6c7"'), 'reference must be copyable');
 assert(card.includes('href="tel:+233241234567"'), 'phone must be clickable to call');
 assert(card.includes('https://wa.me/233241234567'), 'phone must be clickable to WhatsApp');
 assert.equal(intlPhone('0241234567'), '233241234567');
 assert.equal(intlPhone('233241234567'), '233241234567');
-assert(card.includes('Zackariah Mensah'), 'contact name must show');
+assert(card.includes('Kwame Asante'), 'contact name must show');
 
 /* ---- details boxes ---- */
 assert(card.includes('wr-swatch') && (card.match(/wr-dot/g) || []).length >= 3, 'colours must render as dots');
 assert(card.includes('#16294d') && card.includes('#ffffff'), 'known colour names map to their hex');
-assert(card.includes('zackdataplug.com'), 'domain must show');
+assert(card.includes('northridgedata.com'), 'domain must show');
 assert(card.includes('wr-pill mtn') && card.includes('wr-pill telecel'), 'networks must render as pills');
 assert(card.includes('<ul class="wr-checks">') && card.includes('<li>Order tracking</li>'), 'features must render as a checklist');
 assert(card.includes('Launching before Christmas.'), 'notes must show');
@@ -125,7 +125,7 @@ assert(card.includes('data-wr-next="completed"') && card.includes('Mark as Compl
 card = requestCard({ ...paid, build_status: 'completed' });
 assert(card.includes('✓ Build completed') && !card.includes('data-wr-next="'), 'a completed build has no next step');
 card = requestCard(base);
-assert(card.includes('data-wr-confirm="WD-40fcec26d5815c098b3a4bfe30ae24d8"'), 'an unconfirmed request offers Confirm Payment');
+assert(card.includes('data-wr-confirm="WD-5f2b9c41d7e843a6b0c1d2e3f4a5b6c7"'), 'an unconfirmed request offers Confirm Payment');
 assert(/data-wr-build="[^"]*" data-wr-next="started" disabled/.test(card), 'work cannot be started before payment is confirmed');
 assert(card.includes('work cannot be marked as started'), 'and the card says why');
 
@@ -142,29 +142,29 @@ assert(/data-wr-next="completed"[^>]*disabled|disabled[^>]*data-wr-next="complet
 assert(card.includes('work cannot be marked as completed'), 'and the hint names the blocked step');
 
 /* ---- the shipped demo rows must render exactly the states the brief demands ----
-   This is the regression the user hit: ZACK DATAPLUG (GH₵3,250) was seeded as
-   paid and showed green, but the real Valmont-Pay screenshot had it as
-   checkout_unknown — gateway not confirmed, received not confirmed. These
-   assertions feed the ACTUAL demo rows through paymentState so the mock can
-   never silently mark a real-looking request as paid again. No demo row is
-   green: a fake "confirmed" deposit must never sit next to real ones. The green
-   badge itself is still covered above by the synthetic `paid` fixture. */
+   This is the regression the user hit: the first demo deposit row was seeded as
+   paid and showed green, while the gateway actually had it as checkout_unknown
+   — no signed reference, no received amount. These assertions feed the ACTUAL
+   demo rows through paymentState so the mock can never silently mark a
+   real-looking request as paid again. No demo row is green: a fake "confirmed"
+   deposit must never sit next to real ones. The green badge itself is still
+   covered above by the synthetic `paid` fixture. */
 const { DEMO_WEBSITE_REQUESTS } = require('../lib/demo-data');
 const byBusiness = (name) => DEMO_WEBSITE_REQUESTS.find((r) => r.business === name);
 assert(Array.isArray(DEMO_WEBSITE_REQUESTS) && DEMO_WEBSITE_REQUESTS.length === 3, 'demo seeds three website requests');
 
-const zack = byBusiness('ZACK DATAPLUG');
-assert(zack, 'ZACK DATAPLUG demo row exists');
-assert.equal(zack.status, 'checkout_unknown', 'ZACK is checkout_unknown, matching the real screenshot');
-assert.equal(zack.provider_reference, null, 'ZACK has no signed gateway reference');
-assert.equal(zack.received_amount, null, 'ZACK has no confirmed received amount');
-assert.equal(paymentState(zack).paid, false, 'ZACK must NOT read as paid');
-assert.equal(paymentState(zack).tone, 'unpaid', 'ZACK shows the red DO-NOT-START badge');
-card = requestCard(zack);
+const unreconciled = byBusiness('NORTH RIDGE DATA HUB');
+assert(unreconciled, 'the unreconciled demo row exists');
+assert.equal(unreconciled.status, 'checkout_unknown', 'the unreconciled demo row is checkout_unknown');
+assert.equal(unreconciled.provider_reference, null, 'the unreconciled demo row has no signed gateway reference');
+assert.equal(unreconciled.received_amount, null, 'the unreconciled demo row has no confirmed received amount');
+assert.equal(paymentState(unreconciled).paid, false, 'the unreconciled demo row must NOT read as paid');
+assert.equal(paymentState(unreconciled).tone, 'unpaid', 'the unreconciled demo row shows the red DO-NOT-START badge');
+card = requestCard(unreconciled);
 assert(card.includes('PAYMENT NOT CONFIRMED — DO NOT START WORK') && card.includes('wr-badge unpaid'),
-  'ZACK card renders red "PAYMENT NOT CONFIRMED — DO NOT START WORK"');
-assert(!card.includes('PAID — CONFIRMED'), 'ZACK card must never show the green badge');
-assert(/data-wr-next="started"(?![^>]*disabled)/.test(card) === false, 'ZACK: Mark as Started is disabled');
+  'the unreconciled demo row card renders red "PAYMENT NOT CONFIRMED — DO NOT START WORK"');
+assert(!card.includes('PAID — CONFIRMED'), 'the unreconciled demo row card must never show the green badge');
+assert(/data-wr-next="started"(?![^>]*disabled)/.test(card) === false, 'the unreconciled demo row: Mark as Started is disabled');
 
 const akosua = byBusiness('AKOSUA BEAUTY HUB');
 assert.equal(paymentState(akosua).tone, 'unpaid', 'AKOSUA stays awaiting payment (red)');
