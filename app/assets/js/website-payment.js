@@ -1,13 +1,19 @@
 (function () {
   'use strict';
-  const ref = new URLSearchParams(location.search).get('reference') || '';
+  // References get read aloud and retyped: accept either case, query lowercase.
+  const rawRef = (new URLSearchParams(location.search).get('reference') || '').trim();
+  // Canonical form: UPPERCASE prefix, lowercase hex tail (mirror of
+  // normalizeReference in lib/ids.js — lowercasing the whole string would
+  // break the WD- prefix the pattern below requires).
+  const ref = rawRef.slice(0, 3).toUpperCase() + rawRef.slice(3).toLowerCase();
   const title = document.getElementById('statusTitle'), msg = document.getElementById('statusMessage');
   const resume = document.getElementById('resumeCheckout');
   document.getElementById('statusRef').textContent = ref || 'Not provided';
   document.getElementById('contactWhatsapp').href = 'https://wa.me/233542451578?text=' + encodeURIComponent('Hello, I need help with my website request. Reference: ' + ref);
   async function check() {
     resume.hidden = true;
-    if (!/^WD-(?:[a-f0-9]{32}|\d{6}-\d{4})$/.test(ref)) { title.textContent = 'Invalid reference'; msg.textContent = 'Please check your reference or contact us.'; return; }
+    // Mirror of WEBSITE_REF in lib/ids.js: legacy 32-hex, short, and suffixed.
+    if (!/^WD-(?:[a-f0-9]{32}|\d{6}-\d{4}(?:-[0-9a-f]{4})?)$/.test(ref)) { title.textContent = 'Invalid reference'; msg.textContent = 'Please check your reference or contact us.'; return; }
     try {
       const response = await fetch('/api/website-deposits?reference=' + encodeURIComponent(ref), { cache: 'no-store' });
       const data = await response.json();

@@ -12,6 +12,7 @@ const { requireCustomer } = require("../lib/auth");
 const valmontpay = require("../lib/valmontpay");
 const phones = require("../lib/phones");
 const orders = require("../lib/orders");
+const { ORDER_REF, normalizeReference } = require("../lib/ids");
 const { getSupplierRouter } = require("../lib/supplier");
 const { siteOrigin } = require("../lib/runtime");
 
@@ -126,8 +127,10 @@ async function post(req, res) {
 
 async function get(req, res) {
   const url = new URL(req.url, "http://local");
-  const ref = url.searchParams.get("reference") || "";
-  if (!/^VD-\d{6}-\d{4}$/.test(ref)) return json(res, 400, { error: "Invalid reference" });
+  /* The reference is the ONLY credential on this public endpoint, so it has to
+     be unguessable — see lib/ids.js. Legacy VD-YYMMDD-NNNN refs stay valid. */
+  const ref = normalizeReference(url.searchParams.get("reference"));
+  if (!ORDER_REF.test(ref)) return json(res, 400, { error: "Invalid reference" });
 
   const order = await orders.findOrderByReference(ref);
   if (!order) return json(res, 404, { error: "Order not found" });

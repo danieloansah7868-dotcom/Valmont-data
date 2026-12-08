@@ -2,8 +2,8 @@
 /* ============================================================================
    Simulate usage reports — "the web tracking the bundle" for dev/demo.
 
-     node scripts/sim-usage.js --ref VD-260806-4831 --used-mb 950
-     node scripts/sim-usage.js --ref VD-260806-4831 --percent 92
+     node scripts/sim-usage.js --ref VD-260806-4831-a3f9 --used-mb 950
+     node scripts/sim-usage.js --ref VD-260806-4831-a3f9 --percent 92
      node scripts/sim-usage.js --phone 0241112222 --used-mb 500
 
    Requires a running dev server (npm run dev). Sends the report to

@@ -1497,7 +1497,7 @@ ${ctaRow({ href: "https://wa.me/" + K.SITE.whatsappE164 + "?text=" + encodeURICo
       <div class="steps">
         <div class="step"><h4>Tap through the menus</h4><p>Send <b>"hi"</b>. You get buttons: Buy Data, Track Order, Help. Pick a network, pick a size, enter the number, confirm, pay with MoMo.</p></div>
         <div class="step"><h4>Type a quick order</h4><p>One message, straight to confirmation: <code>2gb mtn 0241234567</code>. Size, network and number in any order.</p></div>
-        <div class="step"><h4>Track by chat</h4><p>Send <code>track VD-260813-1234</code> with your order reference and get the current status without opening the site.</p></div>
+        <div class="step"><h4>Track by chat</h4><p>Send <code>track VD-260813-1234-a3f9</code> with your order reference and get the current status without opening the site.</p></div>
         <div class="step"><h4>Pay the same way</h4><p>Checkout is the identical Valmont-Pay pipeline — MoMo prompt on your phone, approved with your PIN.</p></div>
       </div>
       <p class="seo-note">The bot understands the names people actually use: <b>vodafone</b> or <b>voda</b> for Telecel, <b>tigo</b>, <b>airtel</b> or <b>at</b> for AirtelTigo, and sizes typed as <b>gb</b>, <b>gigs</b>, <b>mb</b> or <b>megs</b>. If you ask for a size we do not stock, it lists the sizes that network does have.</p>
@@ -1532,7 +1532,7 @@ ${faqSection([
       ["What is the WhatsApp number for buying data?", "<p><b>" + esc(K.SITE.whatsapp) + "</b> — <a href=\"https://wa.me/" + K.SITE.whatsappE164 + "\" rel=\"noopener\">open the chat</a> and send \"hi\". It is the same number our support team answers.</p>"],
       ["How do I make a quick order in one message?", "<p>Type the size, the network and the number, for example <code>2gb mtn 0241234567</code>. The bot confirms the bundle and price and asks you to approve the MoMo payment.</p>"],
       ["Can I pay with MoMo on WhatsApp?", "<p>" + FACTS.payment + "</p>"],
-      ["Can I check an order on WhatsApp?", "<p>Yes — send <code>track</code> followed by your reference (it looks like VD-260813-1234). The <a href=\"/status.html\">Track Order page</a> does the same thing in a browser.</p>"],
+      ["Can I check an order on WhatsApp?", "<p>Yes — send <code>track</code> followed by your reference (it looks like VD-260813-1234-a3f9). The <a href=\"/status.html\">Track Order page</a> does the same thing in a browser.</p>"],
       ["What if I type a size you do not have?", "<p>The bot tells you and lists the sizes that network actually stocks, so you can pick a real one instead of guessing.</p>"],
       ["Is the WhatsApp price the same as the website price?", "<p>Yes — both come from the same catalogue. The price list above is the one the bot sells from.</p>"],
     ])}

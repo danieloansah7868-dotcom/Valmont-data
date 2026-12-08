@@ -4,13 +4,17 @@ const { json, readRawBody } = require('./http');
 const valmontpay = require('./valmontpay');
 const { siteOrigin, isDeployment } = require('./runtime');
 const phones = require('./phones');
+const { WEBSITE_REF, normalizeReference } = require('./ids');
 
 /* 40-40-20 plan: 40% kickoff with the checkout, 40% at first-draft approval,
    20% on delivery. `PACKAGES` holds what is due NOW — the checkout amount. */
 const FULL = Object.freeze({ Starter: 3500, Popular: 5000, 'Auto-Sell': 6500 });
 const PLAN = Object.freeze({ now: 0.4, mid: 0.4, final: 0.2 });
 const PACKAGES = Object.freeze(Object.fromEntries(Object.entries(FULL).map(([k, v]) => [k, Math.round(v * PLAN.now)])));
-const REF = /^WD-(?:[a-f0-9]{32}|\d{6}-\d{4})$/;   // legacy 32-hex refs + new short ones
+/* The reference is the only credential on GET /api/website-deposits, which also
+   returns a live checkout_url while a request is awaiting payment — so it has
+   to be unguessable. Patterns and generators live in lib/ids.js. */
+const REF = WEBSITE_REF;
 const NETWORKS = ['MTN', 'Telecel', 'AirtelTigo'];
 const text = (v, max) => typeof v === 'string' ? v.trim().slice(0, max) : '';
 async function find(reference) {
@@ -22,7 +26,7 @@ function publicStatus(row) {
 async function api(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   if (req.method === 'GET') {
-    const reference = new URL(req.url, 'http://local').searchParams.get('reference') || '';
+    const reference = normalizeReference(new URL(req.url, 'http://local').searchParams.get('reference'));
     if (!REF.test(reference)) return json(res, 400, { error: 'Invalid reference' });
     const row = await find(reference);
     if (!row) return json(res, 404, { error: 'Request not found' });
@@ -30,9 +34,12 @@ async function api(req, res) {
   }
   if (req.method !== 'POST') return json(res, 405, { error: 'Method not allowed' });
   const body = await readRawBody(req).then((raw) => { try { return JSON.parse(raw); } catch { return null; } });
-  if (!body || !REF.test(String(body.reference || ''))) return json(res, 400, { error: 'Invalid request reference' });
+  if (!body) return json(res, 400, { error: 'Invalid request reference' });
+  // References get read aloud and retyped: accept either case, store lowercase.
+  const reference = normalizeReference(body.reference);
+  if (!REF.test(reference)) return json(res, 400, { error: 'Invalid request reference' });
   // The reference is an idempotency key. Never create another checkout for it.
-  const existing = await find(body.reference);
+  const existing = await find(reference);
   if (existing) return json(res, 200, { request: publicStatus(existing), checkout_url: existing.checkout_url || null });
   if (!Object.hasOwn(PACKAGES, body.package)) return json(res, 400, { error: 'Select a valid package' });
   const name = text(body.name, 100), business = text(body.business, 100), colours = text(body.colours, 120);
@@ -44,12 +51,12 @@ async function api(req, res) {
   try { valmontpay.assertLiveReady(); } catch { return json(res, 503, { error: 'Deposit checkout is not configured yet. Please contact us before paying.' }); }
   if (!valmontpay.configured()) return json(res, 503, { error: 'Deposit checkout is not configured yet. Please contact us before paying.' });
   const origin = isDeployment() ? siteOrigin() : (req.headers['x-forwarded-host'] ? `https://${req.headers['x-forwarded-host']}` : siteOrigin());
-  const row = { reference: body.reference, package: body.package, amount: PACKAGES[body.package], customer_name: name, phone: phone.normalized, business, colours, networks,
+  const row = { reference, package: body.package, amount: PACKAGES[body.package], customer_name: name, phone: phone.normalized, business, colours, networks,
     domain: text(body.domain, 160), features: text(body.features, 1200), notes: text(body.notes, 800), status: 'initializing' };
   try { await db.insert('website_requests', row); }
   catch (e) {
     // A concurrent request with the same key may have won the insert.
-    const duplicate = await find(body.reference);
+    const duplicate = await find(reference);
     if (duplicate) return json(res, 200, { request: publicStatus(duplicate), checkout_url: duplicate.checkout_url || null });
     throw e;
   }

@@ -94,7 +94,7 @@ async function processMessage(msg, value) {
   // Handle "track" button from welcome menu
   if (buttonReply === "track") {
     const whatsapp = require("../../lib/whatsapp");
-    await whatsapp.sendText(from, "📍 Send your order reference (e.g. *VD-260812-1234*) and I'll look it up.");
+    await whatsapp.sendText(from, "📍 Send your order reference (e.g. *VD-260812-1234-a3f9*) and I'll look it up.");
     return;
   }
 

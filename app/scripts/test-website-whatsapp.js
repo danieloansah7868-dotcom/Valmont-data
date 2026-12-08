@@ -37,7 +37,7 @@ function makePage(overrides = {}, options = {}) {
   assert(!text.includes('Deposit confirmed'), 'message does not claim payment');
   const body = JSON.parse(page.sent[0].request.body);
   assert.equal(body.package, 'Popular'); assert.deepEqual(body.networks, ['MTN', 'Telecel']);
-  assert(/^WD-\d{6}-\d{4}$/.test(body.reference), 'reference is the new short, sayable form: ' + body.reference);
+  assert(/^WD-\d{6}-\d{4}-[0-9a-f]{4}$/.test(body.reference), 'reference is short, sayable AND unguessable (date + 4 digits + 4 hex): ' + body.reference);
   assert(text.includes('40-40-20') && text.includes('GH₵2,000 due now'), 'message states the 40-40-20 plan with the Popular due-now amount');
   assert(text.includes(body.reference), 'message contains the checkout reference');
   assert.equal(page.navigation[0], 'https://payments.example/checkout');

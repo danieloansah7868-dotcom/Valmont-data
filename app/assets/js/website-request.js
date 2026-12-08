@@ -50,11 +50,17 @@
       error.textContent = 'You already have a request in progress. Check its status before paying again.';
       error.hidden = false; showReference(); return;
     }
-    // Short, sayable reference: WD-261208-4821 (date + four random digits).
+    // Reference: WD-261208-4821-a3f9 — date, four digits, four hex.
+    // The random tail is the secret: both status endpoints are unauthenticated
+    // and keyed on the reference alone, so four digits (9,000 candidates a day)
+    // would be enumerable. The hex suffix takes that to ~590M a day.
+    // Mirror of genWebsiteReference() in lib/ids.js — keep the two in sync.
     const stamp = new Date();
     const yymmdd = String(stamp.getFullYear()).slice(2) + String(stamp.getMonth() + 1).padStart(2, '0') + String(stamp.getDate()).padStart(2, '0');
-    const rand = new Uint8Array(2); crypto.getRandomValues(rand);
-    reference = 'WD-' + yymmdd + '-' + (1000 + (((rand[0] << 8) | rand[1]) % 9000));
+    const rand = new Uint8Array(4); crypto.getRandomValues(rand);
+    const digits = 1000 + (((rand[0] << 8) | rand[1]) % 9000);
+    const hex = (((rand[2] << 8) | rand[3]) & 0xffff).toString(16).padStart(4, '0');
+    reference = 'WD-' + yymmdd + '-' + digits + '-' + hex;
     sessionStorage.setItem(storageKey, reference);
     button.disabled = true;
     const payload = { reference, networks };

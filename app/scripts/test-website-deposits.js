@@ -8,7 +8,7 @@ process.env.VALMONTPAY_MODE = 'live';
 const crypto = require('crypto');
 const vp = require('../lib/valmontpay');
 let calls = 0;
-vp.createCheckout = async ({ reference, amount }) => { calls++; const expected = reference.endsWith('d'.repeat(32)) ? 1400 : reference.endsWith('e'.repeat(32)) ? 2600 : /WD-\d{6}-\d{4}$/.test(reference) ? 1400 : 2000; assert.equal(amount, expected); return { checkout_url: 'https://example.com/pay/' + reference }; };
+vp.createCheckout = async ({ reference, amount }) => { calls++; const expected = reference.endsWith('d'.repeat(32)) ? 1400 : reference.endsWith('e'.repeat(32)) ? 2600 : /WD-\d{6}-\d{4}(?:-[0-9a-f]{4})?$/.test(reference) ? 1400 : 2000; assert.equal(amount, expected); return { checkout_url: 'https://example.com/pay/' + reference }; };
 const deposits = require('../lib/website-deposits');
 const webhook = require('../api/valmontpay/webhook');
 const adminRouter = require('../api/admin');
