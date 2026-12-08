@@ -457,6 +457,85 @@ function summarize(data) {
   };
 }
 
+/* ---------- demo website-build requests (mock DB preview only) ----------
+   Deliberately NOT part of buildDemo(): scripts/seed-demo.js generates SQL for
+   a real database from buildDemo(), and website deposits must never be faked
+   into production. These three rows exist so `SEED_DEMO=1 npm run dev` shows
+   Admin → Website Requests in the UNCONFIRMED states the card must render —
+   none of them is green, because a demo row must never look like confirmed
+   money. The green "PAID — CONFIRMED" badge is exercised by the test suite
+   (scripts/test-admin-website-cards.js) against a synthetic row instead:
+     • ZACK DATAPLUG       → NOT CONFIRMED (checkout_unknown: no signed gateway
+                             reference, no received amount) → red "DO NOT START
+                             WORK". Mirrors a real deposit whose checkout never
+                             reconciled — it must never show green.
+     • AKOSUA BEAUTY HUB   → awaiting payment → red.
+     • MENSAH DATA EXPRESS → amount mismatch (received GH₵1,000 of GH₵1,750) →
+                             orange. */
+const DEMO_WEBSITE_REQUESTS = [
+  {
+    reference: "WD-40fcec26d5815c098b3a4bfe30ae24d8",
+    package: "Auto-Sell",
+    amount: 3250,
+    customer_name: "Zackariah Mensah",
+    phone: "0241234567",
+    business: "ZACK DATAPLUG",
+    domain: "zackdataplug.com",
+    colours: "Navy, White, Blue",
+    networks: ["MTN", "Telecel"],
+    features: "Customer account, Reseller account, Order tracking, MoMo checkout on the site",
+    notes: "Launching before Christmas. I already have a logo — I will send it on WhatsApp. Keep the homepage simple: price list first, then the bundles.",
+    /* checkout_unknown: the customer started checkout in Valmont-Pay but the
+       signed webhook never settled it — no gateway reference, no received
+       amount. This is the state in the real screenshot, so it must render the
+       red "PAYMENT NOT CONFIRMED — DO NOT START WORK" badge, never green. */
+    status: "checkout_unknown",
+    checkout_url: "https://valmontpay.app/checkout/demo-zack",
+    provider_reference: null,
+    received_amount: null,
+    created_at: "2026-12-07T19:16:00.000Z",
+    paid_at: null,
+  },
+  {
+    reference: "WD-a1b2c3d4e5f60718293a4b5c6d7e8f90",
+    package: "Popular",
+    amount: 2500,
+    customer_name: "Akosua Boateng",
+    phone: "0207654321",
+    business: "AKOSUA BEAUTY HUB",
+    domain: "",
+    colours: "Rose gold, Black, Cream",
+    networks: ["Telecel"],
+    features: "Price list, WhatsApp order button, Admin dashboard",
+    notes: "",
+    status: "awaiting_payment",
+    checkout_url: "https://valmontpay.app/checkout/demo-akosua",
+    provider_reference: null,
+    received_amount: null,
+    created_at: "2026-12-07T14:05:00.000Z",
+    paid_at: null,
+  },
+  {
+    reference: "WD-0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+    package: "Starter",
+    amount: 1750,
+    customer_name: "Daniel Mensah",
+    phone: "0551234567",
+    business: "MENSAH DATA EXPRESS",
+    domain: "mensahdata.com",
+    colours: "Green, White, Yellow",
+    networks: ["MTN", "AirtelTigo"],
+    features: "Customer accounts. Order tracking. Airtime top-up page.",
+    notes: "I paid GH₵1,000 first from my MTN wallet — the transaction failed halfway and I was told to retry, so I am not sure what landed. Please confirm before I send the rest.",
+    status: "payment_review",
+    checkout_url: "https://valmontpay.app/checkout/demo-mensah",
+    provider_reference: "VP-261205-44C0D9",
+    received_amount: 1000,
+    created_at: "2026-12-05T09:05:00.000Z",
+    paid_at: null,
+  },
+];
+
 module.exports = {
   buildDemo,
   summarize,
@@ -465,4 +544,5 @@ module.exports = {
   NETWORK_CODES,
   DEMO_CUSTOMERS,
   SAVED_NUMBERS,
+  DEMO_WEBSITE_REQUESTS,
 };

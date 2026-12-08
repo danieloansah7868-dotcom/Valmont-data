@@ -92,7 +92,26 @@ async function setStock(snapshot) {
     r.text.includes('Track Order menu') && r.actions.some((a) => a.href.includes('wa.me')), r.text);
 
   r = await ai.answerFor('How do I install the app?');
-  check('Rule 7 install', r.text.includes('one-tap access') && r.text.includes('home-screen icon') && r.text.includes('offline load'), r.text);
+  check('Rule 7 install',
+    r.text.includes('home screen') && r.actions.some((a) => a.kind === 'install'), r.text);
+
+  /* The assistant must not promise an install button a platform does not have.
+     assets/js/pwa.js owns that truth; here we stub what it reports. */
+  globalThis.window = { vdInstall: { mode: () => 'ios' } };
+  r = await ai.answerFor('How do I install the app?');
+  check('Rule 7 install — iPhone gets the real Safari taps, not a fake button',
+    r.text.includes('Share') && r.text.includes('Add to Home Screen') && !/Tap "Install app"/.test(r.text), r.text);
+
+  globalThis.window = { vdInstall: { mode: () => 'in-app' } };
+  r = await ai.answerFor('Can I download the app?');
+  check('Rule 7 install — WhatsApp/Facebook link is told to open a real browser',
+    r.text.includes('inside another app') && r.text.includes('Chrome or Safari'), r.text);
+
+  globalThis.window = { vdInstall: { mode: () => 'prompt' } };
+  r = await ai.answerFor('Is there an app?');
+  check('Rule 7 install — one-tap browsers do get the one-tap answer',
+    r.text.includes('Install app'), r.text);
+  delete globalThis.window;
 
   r = await ai.answerFor('Do you take mobile money?');
   check('Payment method answer', r.text.includes('Mobile Money') && r.text.includes('card'), r.text);

@@ -595,19 +595,10 @@ td .err { color: #ff9d92; font-size: 12px; }
 .menu-item:hover { background: rgba(255,255,255,0.05); color: var(--white); }
 @keyframes slideIn { from { transform: translateX(30px); opacity: 0; } to { transform: none; opacity: 1; } }
 
-/* ---------- PWA: install card, update bar, connection pill (assets/js/pwa.js) ---------- */
-.pwa-install {
-  position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
-  z-index: 220; width: min(430px, calc(100vw - 32px));
-  background: var(--navy-3); border: 1px solid var(--line-strong); border-left: 4px solid var(--orange);
-  border-radius: 14px; padding: 14px 16px; box-shadow: 0 18px 48px rgba(0,0,0,0.5);
-  display: flex; gap: 10px; align-items: center;
-  animation: slideUp 0.35s cubic-bezier(0.16,1,0.3,1);
-}
-.pwa-install .pi-text { flex: 1; font-size: 13.5px; line-height: 1.45; color: var(--soft); }
-.pwa-install .pi-text b { display: block; font-size: 15px; color: var(--white); margin-bottom: 2px; }
-.pwa-install .btn { flex: none; padding: 9px 14px; }
-
+/* ---------- PWA: update bar + connection pill (assets/js/pwa.js) ----------
+   The "add to home screen" sheet styles itself: assets/js/pwa.js injects its
+   own <style> block so it also works on pages that never load this file
+   (store.html, storefront.html). Do not add .vd-inst rules here. */
 .pwa-update {
   position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
   z-index: 220; width: min(460px, calc(100vw - 32px));
@@ -627,10 +618,10 @@ td .err { color: #ff9d92; font-size: 12px; }
   display: flex; align-items: center; gap: 8px; white-space: nowrap;
   animation: slideUp 0.35s cubic-bezier(0.16,1,0.3,1);
 }
-/* On small screens, keep the persistent install/update cards above the
-   floating WhatsApp / chat buttons (bottom corners). */
+/* On small screens, keep the update bar above the floating WhatsApp / chat
+   buttons (bottom corners). */
 @media (max-width: 720px) {
-  .pwa-install, .pwa-update { bottom: calc(86px + env(safe-area-inset-bottom, 0px)); }
+  .pwa-update { bottom: calc(86px + env(safe-area-inset-bottom, 0px)); }
 }
 @keyframes slideUp {
   from { transform: translate(-50%, 16px); opacity: 0; }

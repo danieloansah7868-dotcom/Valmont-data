@@ -16,7 +16,7 @@
    activate() deletes every older cache (cache versioning).
    ============================================================================ */
 
-const CACHE_NAME = 'valmontdata-v35';
+const CACHE_NAME = 'valmontdata-v40';
 const OFFLINE_URL = '/offline.html';
 
 /* The static app shell — precached on install so first open after install is
@@ -32,11 +32,12 @@ const APP_SHELL = [
   '/assets/css/style.css',
   '/assets/css/home.css?v=12',
   '/assets/css/valmontai.css',
+  '/assets/css/admin-requests.css?v=1',
   '/assets/js/pwa.js',
   '/assets/js/storefront.js?v=3',
   '/assets/js/home-carousel.js?v=3',
   '/assets/js/status.js',
-  '/assets/js/admin.js',
+  '/assets/js/admin.js?v=3',
   '/assets/js/valmontai.js?v=2',
   '/assets/img/valmont-data-logo.svg',
   '/assets/img/valmont-data-mark.svg',

@@ -576,6 +576,11 @@ create table if not exists public.website_requests (
   provider_reference text unique,
   received_amount numeric(12,2),
   created_at timestamptz not null default now(),
-  paid_at timestamptz
+  paid_at timestamptz,
+  -- Build workflow only (Admin → Website Requests). Never a payment signal:
+  -- `status`/`provider_reference`/`received_amount` remain the payment truth.
+  build_status text not null default 'not_started' check (build_status in ('not_started','started','completed')),
+  build_status_at timestamptz,
+  build_status_by text
 );
 alter table public.website_requests enable row level security;

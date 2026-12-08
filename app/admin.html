@@ -15,6 +15,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Valmont Data">
   <link rel="stylesheet" href="assets/css/style.css">
+  <link rel="stylesheet" href="assets/css/admin-requests.css?v=1">
 </head>
 <body>
 
@@ -69,8 +70,43 @@
 
           <div id="tab-website" style="display:none">
             <div class="toolbar"><h3>Website build requests</h3><button class="btn btn-ghost btn-sm" id="refreshWebsiteRequests" type="button">Refresh</button></div>
-            <p style="font-size:13px;color:var(--muted);margin-bottom:16px">Only signed, amount-matched payments are marked paid. Review uncertain payments in Valmont-Pay before taking action.</p>
+            <p style="font-size:13px;color:var(--muted);margin-bottom:6px">Only signed, amount-matched payments are marked paid. Review uncertain payments in Valmont-Pay before taking action.</p>
+            <p class="wr-summary" id="websiteRequestSummary" aria-live="polite"></p>
             <div id="websiteRequests"></div>
+
+            <!-- Operator reconciliation dialog. The signed Valmont-Pay webhook stays
+                 the normal path to "paid"; this only records a payment the operator
+                 has already verified on the gateway, and only on an exact amount
+                 match (the API re-checks both). -->
+            <div class="wr-modal" id="wrConfirmModal" hidden>
+              <div class="wr-modal-backdrop" data-wr-close></div>
+              <div class="wr-modal-card" role="dialog" aria-modal="true" aria-labelledby="wrConfirmTitle">
+                <h3 id="wrConfirmTitle">Confirm payment — verified in Valmont-Pay</h3>
+                <p class="wr-modal-sub">Use this only when the signed webhook has not settled a payment you can already see in the Valmont-Pay dashboard. The received amount must match the request exactly, and the gateway reference is stored for audit.</p>
+                <dl class="wr-modal-facts">
+                  <div><dt>Reference</dt><dd id="wrConfirmRef">—</dd></div>
+                  <div><dt>Request</dt><dd id="wrConfirmBusiness">—</dd></div>
+                  <div><dt>Expected amount</dt><dd id="wrConfirmExpected">—</dd></div>
+                </dl>
+                <label class="wr-field">
+                  <span>Valmont-Pay gateway reference</span>
+                  <input class="wr-input" id="wrConfirmGateway" autocomplete="off" placeholder="e.g. VP-261207-8F3A">
+                </label>
+                <label class="wr-field">
+                  <span>Amount received (GH₵)</span>
+                  <input class="wr-input" id="wrConfirmAmount" type="number" min="0" step="0.01" placeholder="3250.00">
+                </label>
+                <label class="wr-check">
+                  <input type="checkbox" id="wrConfirmAttest">
+                  I checked this transaction in Valmont-Pay and the money has arrived in the Valmont Data wallet.
+                </label>
+                <p class="wr-modal-msg" id="wrConfirmMsg" role="status"></p>
+                <div class="wr-modal-actions">
+                  <button class="wr-btn" type="button" data-wr-close>Cancel</button>
+                  <button class="wr-btn solid" type="button" id="wrConfirmSubmit">Record confirmed payment</button>
+                </div>
+              </div>
+            </div>
           </div>
 
           <!-- FLOAT -->
@@ -284,7 +320,7 @@
     </section>
   </main>
 
-  <script src="assets/js/admin.js?v=2"></script>
+  <script src="assets/js/admin.js?v=3"></script>
   <script src="assets/js/pwa.js"></script>
 </body>
 </html>

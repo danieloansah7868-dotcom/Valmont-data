@@ -464,6 +464,9 @@ function layout(page) {
   <link rel="icon" type="image/svg+xml" href="/assets/img/valmont-data-mark.svg">
   <link rel="apple-touch-icon" href="/assets/img/valmont-data-favicon.png?v=2">
   <meta name="theme-color" content="#0b1f3a">
+  <link rel="manifest" href="/manifest.json">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Valmont Data">
   <link rel="stylesheet" href="/assets/css/style.css">
   <link rel="stylesheet" href="/assets/css/seo.css">
   <link rel="stylesheet" href="/assets/css/valmontai.css">
@@ -484,6 +487,7 @@ ${footerHtml()}
   <script src="/lib/keywords.js"></script>
   <script src="/assets/js/stock-status.js" defer></script>
 ${page.search ? '  <script src="/assets/js/catalogue-search.js" defer></script>\n' : ""}${page.reviews ? '  <script src="/assets/js/reviews.js" defer></script>\n' : ""}  <script src="/assets/js/valmontai.js" defer></script>
+  <script src="/assets/js/pwa.js" defer></script>
 </body>
 </html>
 `;

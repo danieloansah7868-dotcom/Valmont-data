@@ -181,10 +181,23 @@
       };
     }
 
-    /* 7 — Install app / PWA */
+    /* 7 — Install app / PWA.
+       assets/js/pwa.js owns the platform truth (window.vdInstall.mode()), so
+       this answer can never promise an iPhone a one-tap install button that
+       iOS does not have. The action opens that same sheet. */
     if (has(text, ' install', ' app', ' home screen', ' homescreen', ' pwa', ' download app', ' one tap', ' one-tap', ' offline load')) {
+      const installMode = (typeof window !== 'undefined' && window.vdInstall && typeof window.vdInstall.mode === 'function')
+        ? window.vdInstall.mode() : null;
+      const how = installMode === 'ios'
+        ? 'On an iPhone: tap Share in the Safari bar, then "Add to Home Screen", then Add.'
+        : installMode === 'in-app'
+          ? 'You opened this link inside another app — open it in Chrome or Safari first, then add it to your home screen.'
+          : installMode === 'prompt'
+            ? 'Tap "Install app" below and your browser does the rest.'
+            : 'Use your browser menu → "Add to Home screen".';
       return {
-        text: 'You can install Valmont Data for one-tap access, home-screen icon, and instant offline load. Tap Install when prompted.',
+        text: 'You can add Valmont Data to your home screen: its own icon, full-screen, and it opens instantly — live prices still need a signal. ' + how,
+        actions: [{ label: '📲 Show me how', kind: 'install' }],
       };
     }
 
@@ -403,12 +416,22 @@
     let html = esc(text);
     if (actions && actions.length) {
       html += '<div class="vai-msg-actions">' + actions.map((a) =>
-        '<a class="vai-action ' + (a.kind === 'wa' ? 'vai-action-wa' : '') + '" href="' + esc(a.href) + '"' +
-        (/^https?:/.test(a.href) ? ' target="_blank" rel="noopener"' : '') + '>' + esc(a.label) + '</a>'
+        // kind:'install' has no href — it opens the add-to-home-screen sheet
+        // from assets/js/pwa.js instead of navigating anywhere.
+        a.kind === 'install'
+          ? '<button type="button" class="vai-action vai-action-install" data-vai-install>' + esc(a.label) + '</button>'
+          : '<a class="vai-action ' + (a.kind === 'wa' ? 'vai-action-wa' : '') + '" href="' + esc(a.href) + '"' +
+            (/^https?:/.test(a.href) ? ' target="_blank" rel="noopener"' : '') + '>' + esc(a.label) + '</a>'
       ).join('') + '</div>';
     }
     el.innerHTML = html;
     msgsEl.appendChild(el);
+    const installBtn = el.querySelector('[data-vai-install]');
+    if (installBtn) {
+      installBtn.addEventListener('click', () => {
+        if (window.vdInstall && typeof window.vdInstall.open === 'function') window.vdInstall.open(true);
+      });
+    }
     scrollDown();
     return el;
   }
