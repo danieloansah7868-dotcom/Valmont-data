@@ -165,6 +165,17 @@ const server = http.createServer(async (req, res) => {
     return res.end(JSON.stringify({ error: "Not found" }));
   }
 
+  // 1a) Dev-only origin reset: one visit clears the browser's caches and storage
+  //     (stale service-worker shells, install-sheet cool-off keys, demo sessions)
+  //     for this origin, putting the preview pane back into a first-visit state.
+  //     This file is the local dev server — the route never reaches production.
+  if (req.method === "GET" && url.pathname === "/vd-reset") {
+    res.setHeader("Clear-Site-Data", "\"cache\", \"storage\"");
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "no-store");
+    return res.end("<!doctype html><meta charset=\"utf-8\"><title>Cleared</title><p style=\"font-family:sans-serif;padding:24px\">Preview storage cleared. <a href=\"/\">Back to the site →</a></p>");
+  }
+
   // 1b) Public rewrites that vercel.json performs in production, mirrored here so
   //     a pretty URL that works when deployed also works locally.
   //       /sitemap-stores.xml → /api/sitemap   (dynamic reseller-storefront sitemap)
