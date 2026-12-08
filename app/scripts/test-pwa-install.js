@@ -95,6 +95,12 @@ function makeWorld({ ua = IOS, path_ = '/index.html', standalone = false, styles
   const head = node('head');
   const body = node('body');
   const documentElement = node('html');
+  /* A footer's first column, so pwa.js can wire its permanent install button.
+     querySelector says "no button yet" until pwa.js appends one for real. */
+  const footerCol = node('div');
+  footerCol.querySelector = () => null;
+  const footerGrid = node('div');
+  footerGrid.appendChild(footerCol);
 
   const created = [];
   const document = {
@@ -104,6 +110,7 @@ function makeWorld({ ua = IOS, path_ = '/index.html', standalone = false, styles
     querySelector(sel) {
       if (sel === '.toast-wrap') return created.find((e) => e.className === 'toast-wrap') || null;
       if (sel === '.pwa-update') return created.find((e) => e.className === 'pwa-update') || null;
+      if (sel === 'footer .footer-grid > div') return footerCol;
       return null;
     },
     querySelectorAll(sel) {
@@ -180,7 +187,7 @@ function makeWorld({ ua = IOS, path_ = '/index.html', standalone = false, styles
   const find = (className) => created.filter((e) => e.className === className).pop();
   const sheet = () => find('vd-inst');
   return {
-    window, document, timers, created, store, session,
+    window, document, timers, created, store, session, footerCol,
     winListeners, docListeners,
     sheet,
     sheetHtml: () => (sheet() ? sheet()._html : ''),
@@ -419,6 +426,21 @@ section('Once per visit — "remind me next visit" means the next visit');
   const p3 = makeWorld({ ua: IOS, path_: '/about.html', session: {} });
   p3.fire('scroll'); p3.arm();
   ok(!!p3.sheet(), 'a later visit (new session) may ask again');
+}
+
+section('The footer keeps a permanent way back in');
+{
+  const w = makeWorld({ ua: IOS, path_: '/index.html' });
+  const btn = w.footerCol.children.find((c) => c.attrs['data-vd-footer-install'] !== undefined);
+  ok(!!btn, 'every footer gets an "Add to Home Screen" button from pwa.js');
+  ok(!!btn && /Add to Home Screen/.test(btn.innerHTML), '…labelled in plain words, not a dead link');
+  btn.dispatch('click');
+  ok(!!w.sheet(), 'tapping it opens the sheet on demand — even before the 12s arm');
+
+  const installed = makeWorld({ ua: IOS, standalone: true });
+  ok(installed.footerCol.children.length === 0, 'an already-installed app gets no footer button');
+
+  ok(/\.vd-footer-install/.test(w.styles()), 'the footer button ships its own styling');
 }
 
 section('A declined native prompt is a real "no"');

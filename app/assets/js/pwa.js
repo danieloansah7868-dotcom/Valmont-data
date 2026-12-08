@@ -5,6 +5,8 @@
    • pops up an "Add to home screen" sheet so customers can install the app
    • notifies when a new app version is ready and offers one-tap refresh
    • shows a connection pill when the user goes offline (and a toast on return)
+   • keeps a permanent "Add to Home Screen" button in every page footer, so the
+     offer is one scroll away even on a visit where the pop-up stays quiet
 
    THE INSTALL SHEET, HONESTLY
    ---------------------------
@@ -247,6 +249,12 @@
 .vd-inst-later { background: transparent; border-color: rgba(255, 255, 255, 0.22); color: #c6d4e8; font-size: 13.5px; padding: 11px 16px; }
 .vd-inst-later:hover { border-color: rgba(255, 255, 255, 0.4); color: #fff; }
 .vd-inst-note { margin: 12px 0 0; font-size: 11.5px; line-height: 1.5; color: #8ea3c2; text-align: center; }
+.vd-footer-install {
+  display: inline-flex; align-items: center; gap: 7px; margin-top: 12px; padding: 10px 16px;
+  border-radius: 999px; border: 1px solid rgba(255, 138, 30, 0.55); background: rgba(255, 138, 30, 0.12);
+  color: #ff9b3d; font-size: 12.5px; font-weight: 800; letter-spacing: 0.02em; cursor: pointer; font-family: inherit;
+}
+.vd-footer-install:hover { background: rgba(255, 138, 30, 0.22); color: #ffb066; }
 @media (min-width: 620px) {
   .vd-inst { align-items: center; padding: 20px; }
   .vd-inst-sheet { border-radius: 22px; padding-bottom: 22px; animation-name: vd-inst-pop; }
@@ -377,6 +385,22 @@ html.is-welcoming .vd-inst { display: none; }
     setTimeout(() => { try { go.focus({ preventScroll: true }); } catch (e) { go.focus(); } }, 60);
   }
 
+  /* A permanent home for the offer, down at the bottom of every page: the
+     footer button summons the sheet on demand, so a customer who waved the
+     pop-up away can always change their mind without hunting for it. */
+  function addFooterInstall() {
+    if (isStandalone()) return;                  // already installed — nothing to offer
+    const col = document.querySelector('footer .footer-grid > div');
+    if (!col || col.querySelector('[data-vd-footer-install]')) return;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'vd-footer-install';
+    b.setAttribute('data-vd-footer-install', '');
+    b.innerHTML = '📲 Add to Home Screen — free app';
+    b.addEventListener('click', () => openSheet(true));
+    col.appendChild(b);
+  }
+
   /** All the reasons not to interrupt this visitor right now. */
   function canShow() {
     if (isStandalone()) return false;                      // already installed
@@ -505,6 +529,10 @@ html.is-welcoming .vd-inst { display: none; }
   /* ------------------------------------------------------------------ */
   injectStyles();   // toasts / update bar / offline pill are styled from here too
   registerSW();
+  // The footer button exists from first paint (pwa.js is deferred, so the
+  // footer is already parsed); on the off chance it is not, wait for it.
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', addFooterInstall);
+  else addFooterInstall();
   // Arm the sheet after the visitor has had a moment to read the page, then
   // re-check once more in case the browser delivers beforeinstallprompt late.
   setTimeout(() => { armed = true; maybeShow(); }, ARM_MS);
