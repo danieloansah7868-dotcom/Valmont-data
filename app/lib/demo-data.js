@@ -119,6 +119,9 @@ const SUPPLIER_ERRORS = [
 
 const round2 = (n) => Math.round(n * 100) / 100;
 const yymmdd = (isoStr) => isoStr.slice(2, 10).replace(/-/g, "");
+/* Lowercase 4-hex tail, matching the crypto suffix lib/ids.js puts on real
+   references — so demo data exercises the same shape and the same validation. */
+const hex4 = (rng) => Math.floor(rng() * 65536).toString(16).padStart(4, "0");
 
 function genSuffix(rng, length = 4) {
   let s = "";
@@ -189,7 +192,7 @@ function buildDemo({ now = new Date(), rngSeed = 20260807, orderCount = 52 } = {
     const createdIso = created.toISOString();
 
     let reference;
-    do { reference = `VD-${yymmdd(createdIso)}-${Math.floor(1000 + rng() * 9000)}`; } while (usedRefs.has(reference));
+    do { reference = `VD-${yymmdd(createdIso)}-${Math.floor(1000 + rng() * 9000)}-${hex4(rng)}`; } while (usedRefs.has(reference));
     usedRefs.add(reference);
 
     const r = rng();

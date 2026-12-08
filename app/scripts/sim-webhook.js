@@ -3,7 +3,7 @@
    Simulate a Valmont-Pay payment webhook (signed correctly with live contract)
    so you can test the delivery pipeline against local dev or live deployment:
 
-     node scripts/sim-webhook.js --ref VD-260806-4831 --amount 52
+     node scripts/sim-webhook.js --ref VD-260806-4831-a3f9 --amount 52
      VALMONTPAY_WEBHOOK_SECRET=... node scripts/sim-webhook.js --ref VD-... --amount 52
      node scripts/sim-webhook.js --ref VD-TEST --base https://valmont-data.vercel.app
 
@@ -28,7 +28,7 @@ const secret = process.env.VALMONTPAY_WEBHOOK_SECRET || "dev-webhook-secret";
 const base = String(args.base || "http://localhost:8787").replace(/\/$/, "");
 const ref = args.ref;
 if (!ref) {
-  console.error("Usage: node scripts/sim-webhook.js --ref VD-260806-4831 [--amount 52] [--base URL]");
+  console.error("Usage: node scripts/sim-webhook.js --ref VD-260806-4831-a3f9 [--amount 52] [--base URL]");
   process.exit(1);
 }
 

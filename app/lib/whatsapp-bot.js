@@ -13,7 +13,7 @@
      "hi", "hello", "menu"              → restart from welcome
      "1gb mtn"                          → quick order (skip to confirm)
      "5gb 0241234567"                   → quick order with phone
-     "track VD-260812-1234"             → order tracking
+     "track VD-260812-1234-a3f9"        → order tracking
      "help"                             → help text
      "cancel", "stop"                   → reset to idle
 
@@ -28,7 +28,11 @@ const orders = require("./orders");
 const { getSupplierRouter } = require("./supplier");
 const valmontpay = require("./valmontpay");
 const whatsapp = require("./whatsapp");
-const { genReference } = require("./ids");
+const { genReference, ORDER_REF, normalizeReference } = require("./ids");
+
+/* "track VD-…" — capture the reference including its optional hex suffix.
+   The shape must match ORDER_REF in lib/ids.js. */
+const TRACK_REF = /VD-\d{6}-\d{4}(?:-[0-9a-fA-F]{4})?/;
 
 /* ---------- session helpers ---------- */
 const SESSION_TTL = 30 * 60 * 1000; // 30 minutes of inactivity → reset
@@ -198,8 +202,8 @@ async function handleMessage({ from, text, buttonReply }) {
   } else if (/^(cancel|stop|reset|quit)\b/i.test(lower)) {
     await resetSession(waId);
     return whatsapp.sendText(waId, "✅ Cancelled. Send *hi* to start a new order.");
-  } else if (/^track\s+(VD-\d{6}-\d{4})/i.test(lower) || /^VD-\d{6}-\d{4}$/.test(input.trim())) {
-    const ref = (/VD-\d{6}-\d{4}/.exec(input) || [])[0];
+  } else if (/^track\s+VD-\d{6}-\d{4}(?:-[0-9a-f]{4})?/i.test(lower) || ORDER_REF.test(input.trim())) {
+    const ref = (TRACK_REF.exec(input) || [])[0];
     return trackOrder(waId, ref);
   } else if (/^(autoreload|auto|reload)\b/i.test(lower)) {
     return showAutoReloadStatus(waId, customer);
@@ -258,7 +262,7 @@ async function sendHelp(waId) {
   const msg = `*Valmont Data — Help*\n\n` +
     `📦 *Buy data*: Send "hi" and tap Buy Data\n` +
     `⚡ *Quick order*: Type e.g. "2gb mtn 0241234567"\n` +
-    `📍 *Track order*: Type "track VD-260812-1234"\n` +
+    `📍 *Track order*: Type "track VD-260812-1234-a3f9"\n` +
     `🔄 *Auto-reload*: Type "autoreload" to see your rules\n` +
     `💰 *Credits*: Type "credit" to check referral balance\n` +
     `❌ *Cancel*: Type "cancel" anytime\n\n` +
@@ -269,8 +273,10 @@ async function sendHelp(waId) {
 
 /* ---------- Order tracking ---------- */
 async function trackOrder(waId, reference) {
-  if (!reference || !/^VD-\d{6}-\d{4}$/.test(reference)) {
-    return whatsapp.sendText(waId, "❓ Please send a valid order reference like *VD-260812-1234*.\n\nYou'll find it in your order confirmation.");
+  // Customers retype references by hand: accept either case, look up lowercase.
+  reference = normalizeReference(reference);
+  if (!reference || !ORDER_REF.test(reference)) {
+    return whatsapp.sendText(waId, "❓ Please send your full order reference, like *VD-260812-1234-a3f9*.\n\nYou'll find it in your order confirmation — the last four characters matter.");
   }
   const order = await orders.findOrderByReference(reference);
   if (!order) {
@@ -648,7 +654,7 @@ async function handleConfirm(waId, reply, ctx, customer) {
 /* ---------- Handle "track" button reply ---------- */
 async function handleTrackButton(waId) {
   await upsertSession(waId, "idle", { asking_track: true });
-  return whatsapp.sendText(waId, "📍 Send your order reference (e.g. *VD-260812-1234*) and I'll look it up.");
+  return whatsapp.sendText(waId, "📍 Send your order reference (e.g. *VD-260812-1234-a3f9*) and I'll look it up.");
 }
 
 /* ---------- Auto-reload status + opt-in ---------- */

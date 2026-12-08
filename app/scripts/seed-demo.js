@@ -19,6 +19,7 @@ process.env.SUPABASE_MOCK = process.env.SUPABASE_MOCK || "1";
 const fs = require("fs");
 const path = require("path");
 const { buildDemo, summarize, BUNDLES, DEMO_CUSTOMERS } = require("../lib/demo-data");
+const { ORDER_REF } = require("../lib/ids");
 
 /* ---------- arg parsing ---------- */
 const args = {};
@@ -43,7 +44,7 @@ function verify(data) {
   for (const o of data.orders) {
     if (orderRefs.has(o.reference)) problems.push(`duplicate order reference ${o.reference}`);
     orderRefs.add(o.reference);
-    if (!/^VD-\d{6}-\d{4}$/.test(o.reference)) problems.push(`malformed reference ${o.reference}`);
+    if (!ORDER_REF.test(o.reference)) problems.push(`malformed reference ${o.reference}`);
     if (!/^0\d{9}$/.test(o.phone)) problems.push(`${o.reference}: bad phone ${o.phone}`);
 
     if (o.status === "pending") {
