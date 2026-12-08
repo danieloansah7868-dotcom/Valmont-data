@@ -13,6 +13,7 @@ const valmontpay = require("../lib/valmontpay");
 const phones = require("../lib/phones");
 const orders = require("../lib/orders");
 const { ORDER_REF, normalizeReference } = require("../lib/ids");
+const { rateLimit, deny, LOOKUP_LIMIT } = require("../lib/rate-limit");
 const { getSupplierRouter } = require("../lib/supplier");
 const { siteOrigin } = require("../lib/runtime");
 
@@ -126,6 +127,11 @@ async function post(req, res) {
 }
 
 async function get(req, res) {
+  /* Generous on purpose: status.js re-polls every 4s while an order is in
+     flight and mobile CGNAT puts many customers behind one public IP. Guessing
+     is stopped by the keyspace in lib/ids.js, not by this — see lib/rate-limit.js. */
+  const rl = rateLimit(req, "order-lookup", LOOKUP_LIMIT());
+  if (!rl.ok) return deny(res, rl.retryAfter);
   const url = new URL(req.url, "http://local");
   /* The reference is the ONLY credential on this public endpoint, so it has to
      be unguessable — see lib/ids.js. Legacy VD-YYMMDD-NNNN refs stay valid. */
@@ -145,7 +151,10 @@ async function get(req, res) {
   return json(res, 200, {
     order: {
       reference: order.reference,
-      phone: order.phone,
+      // Masked on purpose: this response is keyed on a bearer reference, so it
+      // must not echo a full number back to whoever happens to hold one. The
+      // customer's own authenticated history in api/account.js is unmasked.
+      phone: phones.mask(order.phone),
       bundle: {
         size_mb: bundle.size_mb,
         validity_days: bundle.validity_days,

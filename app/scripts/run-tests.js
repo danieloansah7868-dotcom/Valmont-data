@@ -33,6 +33,7 @@ const suites = [
   { name: "admin website cards", cmd: "node", args: ["scripts/test-admin-website-cards.js"] },
   { name: "website WhatsApp", cmd: "node", args: ["scripts/test-website-whatsapp.js"] },
   { name: "reference entropy", cmd: "node", args: ["scripts/test-reference-entropy.js"] },
+  { name: "public hardening", cmd: "node", args: ["scripts/test-public-hardening.js"] },
   // File-level: renders the install sheet in a stubbed DOM and audits the pages,
   // so it needs no running server.
   { name: "pwa install", cmd: "node", args: ["scripts/test-pwa-install.js"] },
