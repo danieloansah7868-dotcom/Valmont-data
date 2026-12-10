@@ -34,6 +34,20 @@ const { randomBytes, randomInt } = require("crypto");
 const ORDER_REF = /^VD-\d{6}-\d{4}(?:-[0-9a-fA-F]{4})?$/;
 const WEBSITE_REF = /^WD-(?:[a-f0-9]{32}|\d{6}-\d{4}(?:-[0-9a-fA-F]{4})?)$/;
 
+/* Back-compatibility is for LOOKING UP, never for MINTING.
+
+   WEBSITE_REF deliberately still accepts the bare `WD-YYMMDD-NNNN` form that
+   PR #30 issued for one day, because rows in that shape exist and their
+   customers still track them. But that shape is only 9,000 candidates a day.
+   The create path must not accept it, or anyone can POST a weak reference and
+   mint a row whose checkout_url is then enumerable — reopening through the
+   front door exactly what the suffix was added to close.
+
+   So creating a request requires a reference that is actually unguessable:
+   the 128-bit legacy hex (nothing mints it any more, but it is strong, and
+   refusing it would only break fixtures) or the current suffixed form. */
+const WEBSITE_REF_STRONG = /^WD-(?:[a-f0-9]{32}|\d{6}-\d{4}-[0-9a-fA-F]{4})$/;
+
 const yymmdd = (date) => date.toISOString().slice(2, 10).replace(/-/g, "");
 
 /* The unguessable part: four digits and four hex, all from the CSPRNG. */
@@ -62,4 +76,4 @@ function normalizeReference(ref) {
   return s.slice(0, 3).toUpperCase() + s.slice(3).toLowerCase();
 }
 
-module.exports = { genReference, genWebsiteReference, normalizeReference, ORDER_REF, WEBSITE_REF, DAILY_KEYSPACE };
+module.exports = { genReference, genWebsiteReference, normalizeReference, ORDER_REF, WEBSITE_REF, WEBSITE_REF_STRONG, DAILY_KEYSPACE };

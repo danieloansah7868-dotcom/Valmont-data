@@ -44,4 +44,17 @@ function checkAgainstNetwork(p, network) {
   };
 }
 
-module.exports = { PREFIXES, NETWORK_PREFIXES, normalize, validate, detectNetwork, checkAgainstNetwork };
+/** Partial mask for a response whose only credential is a bearer reference.
+    Keeps the prefix and the last three digits so a customer can still see the
+    number is the one they meant: 0241234567 -> 024****567. Anything too short
+    to mask meaningfully is masked in full rather than leaked.
+    Admin and the customer's own authenticated history (api/account.js) keep
+    the unmasked number — they have proven who is asking. */
+function mask(p) {
+  const n = normalize(p);
+  if (!n) return "";
+  if (n.length < 7) return "*".repeat(n.length);
+  return n.slice(0, 3) + "*".repeat(n.length - 6) + n.slice(-3);
+}
+
+module.exports = { PREFIXES, NETWORK_PREFIXES, normalize, validate, detectNetwork, checkAgainstNetwork, mask };

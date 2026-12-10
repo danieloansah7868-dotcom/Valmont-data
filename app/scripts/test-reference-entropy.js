@@ -20,7 +20,7 @@ const fs = require("fs");
 const path = require("path");
 const {
   genReference, genWebsiteReference, normalizeReference,
-  ORDER_REF, WEBSITE_REF, DAILY_KEYSPACE,
+  ORDER_REF, WEBSITE_REF, WEBSITE_REF_STRONG, DAILY_KEYSPACE,
 } = require("../lib/ids");
 
 const NEW_ORDER = /^VD-\d{6}-\d{4}-[0-9a-f]{4}$/;
@@ -90,6 +90,29 @@ for (const r of reject) {
   assert.ok(!ORDER_REF.test(normalizeReference(r)), `ORDER_REF rejects ${JSON.stringify(r)}`);
   assert.ok(!WEBSITE_REF.test(normalizeReference(r)), `WEBSITE_REF rejects ${JSON.stringify(r)}`);
 }
+
+/* ---- back-compatibility is for LOOKUP, never for MINTING ----
+   WEBSITE_REF accepts the bare PR #30 form so rows issued in that one-day
+   window keep resolving for their customers. WEBSITE_REF_STRONG does not: the
+   create path must refuse a reference that is only 9,000 candidates a day, or
+   the whole suffix scheme is bypassable by simply asking for a row without
+   one — POST a bare ref, get an enumerable checkout_url back. */
+assert.ok(WEBSITE_REF_STRONG.test("WD-261208-4821-a3f9"), "the strong pattern accepts the current form");
+assert.ok(WEBSITE_REF_STRONG.test("WD-40fcec26d5815c098b3a4bfe30ae24d8"), "and 128-bit legacy hex, which is unguessable");
+assert.ok(!WEBSITE_REF_STRONG.test("WD-261208-4821"), "but NOT the bare 4-digit form");
+assert.ok(!WEBSITE_REF_STRONG.test("WD-261208-4821-ZZZZ"), "and not a non-hex suffix");
+assert.ok(WEBSITE_REF.test("WD-261208-4821"), "the LOOKUP pattern still accepts it, so those rows keep resolving");
+for (let i = 0; i < 200; i++) {
+  assert.ok(WEBSITE_REF_STRONG.test(genWebsiteReference()), "every reference the generator issues is strong enough to mint with");
+}
+
+/* and the endpoint must actually enforce it, before it writes anything */
+const depSrc = fs.readFileSync(path.join(__dirname, "..", "lib", "website-deposits.js"), "utf8");
+const gateAt = depSrc.indexOf("WEBSITE_REF_STRONG.test(reference)");
+const insertAt = depSrc.indexOf("db.insert('website_requests'");
+assert.ok(gateAt > -1, "POST /api/website-deposits checks WEBSITE_REF_STRONG");
+assert.ok(insertAt > -1, "and still inserts website_requests");
+assert.ok(gateAt < insertAt, "the strong-reference gate runs BEFORE the insert, not after it");
 
 /* ---- the browser mirror must not drift from the server pattern ----
    assets/js/*.js are plain scripts with no module import, so website-payment.js

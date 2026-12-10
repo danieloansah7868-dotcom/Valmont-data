@@ -4,7 +4,8 @@ const { json, readRawBody } = require('./http');
 const valmontpay = require('./valmontpay');
 const { siteOrigin, isDeployment } = require('./runtime');
 const phones = require('./phones');
-const { WEBSITE_REF, normalizeReference } = require('./ids');
+const { WEBSITE_REF, WEBSITE_REF_STRONG, normalizeReference } = require('./ids');
+const { rateLimit, deny, LOOKUP_LIMIT, WRITE_LIMIT } = require('./rate-limit');
 
 /* 40-40-20 plan: 40% kickoff with the checkout, 40% at first-draft approval,
    20% on delivery. `PACKAGES` holds what is due NOW — the checkout amount. */
@@ -23,16 +24,32 @@ async function find(reference) {
 function publicStatus(row) {
   return { reference: row.reference, package: row.package, amount: Number(row.amount), status: row.status };
 }
+/* Only a request that is still awaiting payment needs its link back. A paid,
+   review or checkout_unknown row must never hand one out — and GET and POST
+   have to agree, or the idempotent POST branch becomes a way to pull a link
+   the GET deliberately hides. */
+function resumableCheckout(row) {
+  return row && row.status === 'awaiting_payment' ? row.checkout_url || null : null;
+}
 async function api(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   if (req.method === 'GET') {
+    const lookup = rateLimit(req, 'website-lookup', LOOKUP_LIMIT());
+    if (!lookup.ok) return deny(res, lookup.retryAfter);
     const reference = normalizeReference(new URL(req.url, 'http://local').searchParams.get('reference'));
     if (!REF.test(reference)) return json(res, 400, { error: 'Invalid reference' });
     const row = await find(reference);
     if (!row) return json(res, 404, { error: 'Request not found' });
-    return json(res, 200, { request: publicStatus(row), checkout_url: row.status === "awaiting_payment" ? row.checkout_url : null });
+    return json(res, 200, { request: publicStatus(row), checkout_url: resumableCheckout(row) });
   }
   if (req.method !== 'POST') return json(res, 405, { error: 'Method not allowed' });
+  /* Strict on purpose. This is an unauthenticated WRITE: on a reference it has
+     not seen before it inserts a website_requests row and calls the live
+     gateway. Without a cap anyone can flood the Admin queue with junk leads
+     and burn Valmont-Pay's checkout API. A real customer submits one form
+     once, so the ceiling costs legitimate traffic nothing. */
+  const write = rateLimit(req, 'website-request', WRITE_LIMIT());
+  if (!write.ok) return deny(res, write.retryAfter);
   const body = await readRawBody(req).then((raw) => { try { return JSON.parse(raw); } catch { return null; } });
   if (!body) return json(res, 400, { error: 'Invalid request reference' });
   // References get read aloud and retyped: accept either case, store lowercase.
@@ -40,8 +57,24 @@ async function api(req, res) {
   if (!REF.test(reference)) return json(res, 400, { error: 'Invalid request reference' });
   // The reference is an idempotency key. Never create another checkout for it.
   const existing = await find(reference);
-  if (existing) return json(res, 200, { request: publicStatus(existing), checkout_url: existing.checkout_url || null });
+  if (existing) return json(res, 200, { request: publicStatus(existing), checkout_url: resumableCheckout(existing) });
+  /* MINTING a new request needs a reference that is actually unguessable. The
+     bare WD-YYMMDD-NNNN form still resolves above, for the rows PR #30 issued
+     in it — but accepting it here would let anyone POST a weak reference and
+     create a row whose checkout_url is then enumerable at 9,000 candidates a
+     day, reopening through the front door what the hex suffix closed.
+     Back-compatibility is for looking up, never for minting. */
+  if (!WEBSITE_REF_STRONG.test(reference)) {
+    return json(res, 400, { error: 'Please reload the page and submit again — your reference is out of date.' });
+  }
   if (!Object.hasOwn(PACKAGES, body.package)) return json(res, 400, { error: 'Select a valid package' });
+  /* The browser will not submit without this ticked, but the browser is not the
+     only client. api/autoreload.js enforces its own consent server-side for the
+     same reason: agreement to the 40-40-20 plan has to be on record with the
+     request, not inferred from which form was used. */
+  if (body.consent !== true) {
+    return json(res, 400, { error: 'Please confirm the 40-40-20 deposit and balance terms before continuing. If the box is already ticked, reload this page once — your browser is using a saved copy of the form that does not send your confirmation.' });
+  }
   const name = text(body.name, 100), business = text(body.business, 100), colours = text(body.colours, 120);
   const phone = phones.validate(body.phone);
   const networks = Array.isArray(body.networks) ? [...new Set(body.networks)] : [];
@@ -57,7 +90,7 @@ async function api(req, res) {
   catch (e) {
     // A concurrent request with the same key may have won the insert.
     const duplicate = await find(reference);
-    if (duplicate) return json(res, 200, { request: publicStatus(duplicate), checkout_url: duplicate.checkout_url || null });
+    if (duplicate) return json(res, 200, { request: publicStatus(duplicate), checkout_url: resumableCheckout(duplicate) });
     throw e;
   }
   try {
@@ -66,7 +99,7 @@ async function api(req, res) {
     if (!checkout.checkout_url || checkout.dev) throw new Error('No live checkout URL');
     const updated = await db.update('website_requests', { checkout_url: checkout.checkout_url, status: 'awaiting_payment' }, { reference: `eq.${row.reference}`, status: 'eq.initializing' });
     const current = updated[0] || await find(row.reference);
-    return json(res, 201, { request: publicStatus(current), checkout_url: current.checkout_url || null });
+    return json(res, 201, { request: publicStatus(current), checkout_url: resumableCheckout(current) });
   } catch (err) {
     // Gateway may have created a checkout before the connection failed. Never
     // initialize again with this reference; an operator must reconcile it.

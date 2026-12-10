@@ -65,6 +65,9 @@
     button.disabled = true;
     const payload = { reference, networks };
     for (const key of ['package', 'name', 'phone', 'business', 'domain', 'colours', 'features', 'notes']) payload[key] = data.get(key) || '';
+    // The server enforces this too: a box ticked in a browser is not the same
+    // thing as consent on record with the request. See lib/website-deposits.js.
+    payload.consent = Boolean(data.get('consent'));
     const value = (key) => String(payload[key] || '').trim();
     const message = [
       'Hello Valmont Data, I would like to request a data website.', '',
