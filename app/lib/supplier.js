@@ -12,6 +12,9 @@
                 MOCK_FAIL_FIRST (fail only the first attempt → tests retry path)
      remadata — https://remadata.com (live REST API: X-API-KEY, volumeInMB,
                 networkType, ref, phone)
+     datamart — https://api.datamartgh.shop/api/developer (X-API-Key wallet
+                purchases; X-Idempotency-Key keyed on OUR order reference so a
+                retry can never double-charge)
    ============================================================================ */
 
 const { isDeployment, configurationError } = require("./runtime");
@@ -308,6 +311,201 @@ const typhonic = {
   },
 };
 
+/* ---------- DataMartGH ----------
+   First-party documentation (datamartgh.shop/api-doc, captured 2026-12-07):
+     POST {base}/purchase                body {phoneNumber, network, capacity (GB as
+                                         string), gateway:"wallet", ref}
+                                         headers X-API-Key, Content-Type,
+                                         X-Idempotency-Key (optional today, required
+                                         soon — we always send it)
+     GET  {base}/order-status/:reference status vocabulary: pending | waiting |
+                                         processing | completed | failed | refunded |
+                                         cancelled
+     GET  {base}/data-packages           tier-priced catalogue grouped by network
+                                         code, entries carry {capacity, mb, price}
+     GET  {base}/balance                 {data:{balance, currency}}
+   Their network codes: YELLO (MTN), TELECEL, AT_PREMIUM (AirtelTigo).
+
+   Double-charge defense: X-Idempotency-Key is OUR order reference. DataMart
+   promises that replaying the same key within 24h on the same API key returns
+   the ORIGINAL response with no new charge, so even a mistaken retry cannot
+   buy the bundle twice. A purchase already in flight for that key answers
+   409 REQUEST_IN_PROGRESS, which we treat as ambiguous (never fail over).
+
+   Delivery is asynchronous: a purchase normally answers orderStatus "pending"
+   (occasionally "completed" inline). submit() reports pending:true unless the
+   response already says completed; the router then parks the order in
+   "delivering" with backup routing paused, and retryOrder() refuses to
+   resubmit unresolved orders. Terminal reconciliation runs through
+   fetchOrderStatus() (and webhooks) in a follow-up change — v1 alerts only,
+   matching the house posture for unresolved supplier orders. */
+const DATAMART_BASE = () => (process.env.DATAMART_API_URL || "https://api.datamartgh.shop/api/developer").replace(/\/+$/, "");
+const DATAMART_KEY = () => process.env.DATAMART_API_KEY || "";
+const DATAMART_SECRET = () => process.env.DATAMART_API_SECRET || "";
+const DATAMART_NETWORK_CODES = { mtn: "YELLO", telecel: "TELECEL", airteltigo: "AT_PREMIUM" };
+const DATAMART_CODE_TO_NETWORK = Object.fromEntries(
+  Object.entries(DATAMART_NETWORK_CODES).map(([network, code]) => [code, network])
+);
+const DATAMART_TERMINAL_FAIL = new Set(["failed", "refunded", "cancelled"]);
+
+function datamartHeaders(customKey) {
+  const headers = { "X-API-Key": customKey || DATAMART_KEY(), "Content-Type": "application/json" };
+  // The account runs without a second secret. Send the header only if one is
+  // ever configured — an empty X-API-Secret would trip their API rules.
+  if (DATAMART_SECRET()) headers["X-API-Secret"] = DATAMART_SECRET();
+  return headers;
+}
+
+function datamartPath(name, fallback) {
+  const value = process.env[name] || fallback;
+  return value.startsWith("/") ? value : `/${value}`;
+}
+
+/* Their capacity unit is GB (sent as a string in their own examples); ours is MB. */
+function datamartGb(sizeMb) {
+  return String(Math.round((Number(sizeMb) / 1024) * 100) / 100);
+}
+
+const datamart = {
+  name: "datamart",
+  isConfigured() {
+    // The base URL is a stable, publicly documented host with a safe default,
+    // so — unlike remadata — the key alone is what configures this driver.
+    return Boolean(DATAMART_KEY());
+  },
+
+  async submit(order) {
+    const key = DATAMART_KEY();
+    if (!key) return { ok: false, error: "DATAMART_API_KEY not set" };
+    const code = DATAMART_NETWORK_CODES[String(order.network).toLowerCase()];
+    if (!code) return { ok: false, safeToFailover: true, error: `DataMart has no network code for "${order.network}"` };
+
+    const body = {
+      phoneNumber: String(order.phone).trim(),
+      network: code,
+      capacity: datamartGb(order.sizeMb),
+      gateway: "wallet",
+      ref: order.reference,
+    };
+
+    try {
+      const res = await fetch(`${DATAMART_BASE()}${datamartPath("DATAMART_PURCHASE_PATH", "/purchase")}`, {
+        method: "POST",
+        headers: { ...datamartHeaders(), "X-Idempotency-Key": String(order.reference) },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => ({}));
+
+      // 409 = this idempotency key is already being processed. The original
+      // request may still complete: unresolved, never fail over, never a failure.
+      if (res.status === 409) {
+        return {
+          ok: false, ambiguous: true, safeToFailover: false, httpStatus: 409,
+          error: pick(data, ["message", "code"], "REQUEST_IN_PROGRESS"), raw: data,
+        };
+      }
+
+      const payload = data.data || {};
+      if (res.ok && data.status === "success") {
+        const status = String(payload.orderStatus || "pending").toLowerCase();
+        const ref = payload.orderReference || payload.purchaseId;
+        return {
+          ok: true,
+          pending: status !== "completed",
+          supplier_ref: ref ? String(ref) : null,
+          raw: data,
+        };
+      }
+
+      // Explicit rejections charge nothing and are safe to route elsewhere.
+      // A duplicate reference means a purchase under this ref may already
+      // exist — failing over would deliver a second bundle, so it is ambiguous.
+      const message = String(pick(data, ["message", "error"], "") || "");
+      const duplicate = /duplicate/i.test(message) || /duplicate/i.test(String(data.code || ""));
+      const safeToFailover = !duplicate && (data.status === "error" || (res.status >= 400 && res.status < 500));
+      return {
+        ok: false,
+        error: message || `HTTP ${res.status}`,
+        raw: data,
+        safeToFailover,
+        ambiguous: !safeToFailover,
+        httpStatus: res.status,
+      };
+    } catch (e) {
+      // Timeout / network reset: the idempotency contract makes a LATER retry
+      // with the same key safe, but the outcome is unknown right now.
+      return { ok: false, error: e.message, ambiguous: true, safeToFailover: false };
+    }
+  },
+
+  /* Final status by OUR reference (the ref we send becomes their
+     orderReference). Consumed by the reconciliation follow-up and available
+     to admin tooling now. */
+  async fetchOrderStatus(reference, customKey) {
+    const key = customKey || DATAMART_KEY();
+    if (!key) throw configurationError("DATAMART_API_KEY is required for DataMart order status");
+    const res = await fetch(
+      `${DATAMART_BASE()}${datamartPath("DATAMART_STATUS_PATH", "/order-status/")}${encodeURIComponent(reference)}`,
+      { headers: datamartHeaders(key) }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.status !== "success") throw new Error(pick(data, ["message", "error"], `HTTP ${res.status}`));
+    const status = String((data.data && data.data.orderStatus) || "").toLowerCase();
+    const delivered = status === "completed";
+    const terminalFailure = DATAMART_TERMINAL_FAIL.has(status);
+    return { status, delivered, terminalFailure, inFlight: !delivered && !terminalFailure, raw: data.data || data };
+  },
+
+  async fetchBundles(customKey) {
+    const key = customKey || DATAMART_KEY();
+    if (!key) {
+      if (isDeployment()) throw configurationError("DATAMART_API_KEY is required for deployed supplier price requests");
+      return mockBundlesList();
+    }
+    const res = await fetch(`${DATAMART_BASE()}${datamartPath("DATAMART_PACKAGES_PATH", "/data-packages")}`, {
+      headers: { "X-API-Key": key },
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.status !== "success") {
+      throw new Error(pick(data, ["message", "error"], `Failed to fetch bundles: HTTP ${res.status}`));
+    }
+    const grouped = data.data || {};
+    const out = [];
+    for (const [code, list] of Object.entries(grouped)) {
+      if (!Array.isArray(list)) continue;
+      const network = DATAMART_CODE_TO_NETWORK[code] || String(code).toLowerCase();
+      for (const pkg of list) {
+        out.push({
+          network,
+          volumeInMB: Number(pkg.mb || Number(pkg.capacity) * 1024 || 0),
+          price: Number(pkg.price || 0),
+          name: `${pkg.capacity}GB`,
+        });
+      }
+    }
+    return out;
+  },
+
+  async fetchWalletBalance(customKey) {
+    const key = customKey || DATAMART_KEY();
+    if (!key) {
+      if (isDeployment()) throw configurationError("DATAMART_API_KEY is required for deployed supplier wallet requests");
+      return { balance: 500.00, currency: "GHS", mock: true };
+    }
+    const res = await fetch(`${DATAMART_BASE()}${datamartPath("DATAMART_BALANCE_PATH", "/balance")}`, {
+      headers: { "X-API-Key": key },
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.status !== "success") {
+      throw new Error(pick(data, ["message", "error"], `Failed to fetch wallet balance: HTTP ${res.status}`));
+    }
+    return {
+      balance: Number((data.data && data.data.balance) || 0),
+      currency: (data.data && data.data.currency) || "GHS",
+    };
+  },
+};
+
 /* ---------- router + conservative failover ---------- */
 const circuitState = new Map();
 function circuitConfig() {
@@ -328,7 +526,7 @@ function recordFailure(name, error) {
   if (state.failures >= cfg.threshold) state.openUntil = Date.now() + cfg.cooldownMs;
 }
 
-const drivers = { mock, remadata, typhonic };
+const drivers = { mock, remadata, typhonic, datamart };
 function configuredNames(network) {
   const networkKey = network ? `SUPPLIER_ORDER_${String(network).toUpperCase().replace(/[^A-Z0-9]/g, "")}` : null;
   const explicit = (networkKey && process.env[networkKey]) || process.env.SUPPLIER_ORDER || process.env.SUPPLIER_DRIVERS;
@@ -453,4 +651,4 @@ const router = {
 function getSupplierRouter() { return router; }
 function getSupplierHealth() { return router.health(); }
 
-module.exports = { getSupplier, getSuppliers, getSupplierRouter, getSupplierHealth, mock, remadata, typhonic };
+module.exports = { getSupplier, getSuppliers, getSupplierRouter, getSupplierHealth, mock, remadata, typhonic, datamart };
