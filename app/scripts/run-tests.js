@@ -38,6 +38,7 @@ const suites = [
   // so it needs no running server.
   { name: "pwa install", cmd: "node", args: ["scripts/test-pwa-install.js"] },
   { name: "supplier router", cmd: "node", args: ["scripts/test-supplier-router.js"] },
+  { name: "datamart driver", cmd: "node", args: ["scripts/test-datamart-driver.js"] },
   { name: "valmontai", cmd: "node", args: ["scripts/test-valmontai.js"] },
   { name: "seo", cmd: "node", args: ["scripts/test-seo.js"] },
   // Boots its own clean server on :8799, so it needs no SEED_DEMO state — but it
